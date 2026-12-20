@@ -1,12 +1,16 @@
-/* Wardrobe Builder: 2D layered avatar and garment illustrations, built as SVG strings.
-   Coordinate space: 400 x 840, figure centred on x = 200. Left-side shapes are drawn once
-   and mirrored for the right side. */
+/* Wardrobe Builder: layered avatar and garment illustrations, built as SVG strings.
+   Avatar space: 400 wide, figure centred on x = 200. Left-side shapes are drawn once and mirrored.
+   Shoes are drawn in side profile (toe left, heel at x = 200, ground at y = 0) and foreshortened
+   onto the avatar's feet. Each garment returns { back, main, top }:
+   back = pieces behind the neck (collar backs), main = the garment, top = collars that sit over layers. */
 (function (global) {
   'use strict';
 
-  const SKIN = '#f2c9a8', SKIN_SH = '#e0a886', SKIN_LINE = '#b98061';
-  const HAIR = '#5b3a22', HAIR_D = '#3a2414', HAIR_L = '#80593a';
+  const SKIN = '#f0c6a4', SKIN_SH = '#d99f7e', SKIN_LINE = '#b07656', SKIN_DK = '#9a5a3a';
+  const HAIR_D = '#3a2414', HAIR_L = '#8f6643';
+  const SOCK = '#272b35';
   const MIRROR = 'matrix(-1 0 0 1 400 0)';
+  const NS = 'vector-effect="non-scaling-stroke"';
 
   /* ---------- colour helpers ---------- */
   function rgb(h) {
@@ -28,12 +32,11 @@
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   }
   const dark = h => lum(h) < 0.035;
-  const edge = h => dark(h) ? shade(h, 0.32) : shade(h, -0.42);
-  const detail = (h, k = 1) => dark(h) ? shade(h, 0.2 * k) : shade(h, -0.22 * k);
+  const edge = h => dark(h) ? shade(h, 0.3) : shade(h, -0.42);
+  const detail = (h, k = 1) => dark(h) ? shade(h, 0.2 * k) : shade(h, -0.24 * k);
 
   /* ---------- path helpers ---------- */
   const n1 = v => Math.round(v * 10) / 10;
-
   // Catmull-Rom spline through points; a third element of 1 marks a sharp corner.
   function smooth(pts, closed = true, t = 1) {
     const n = pts.length;
@@ -50,21 +53,38 @@
     return d + (closed ? ' Z' : '');
   }
   const mirror = pts => pts.map(p => [400 - p[0], p[1], p[2]]);
-  // Left half from top-centre down to bottom-centre -> full symmetric closed outline.
-  function sym(left, t) {
-    return smooth(left.concat(mirror(left.slice(1, -1)).reverse()), true, t);
-  }
+  function sym(left, t) { return smooth(left.concat(mirror(left.slice(1, -1)).reverse()), true, t); }
   const both = s => s + `<g transform="${MIRROR}">${s}</g>`;
   const P = (d, fill, stroke, w = 1.3, extra = '') =>
     `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`;
   const L = (d, stroke, w = 1, extra = '') =>
     `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
-  const C = (cx, cy, r, fill, stroke, w = 0.8) =>
-    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${w}"/>`;
+  const C = (cx, cy, r, fill, stroke, w = 0.8, extra = '') =>
+    `<circle cx="${n1(cx)}" cy="${n1(cy)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${w}" ${extra}/>`;
+  const F = (d, op = 0.2, w = 1.1) => L(d, '#000', w, `opacity="${op}"`);   // fold shadow
+  const HL = (d, op = 0.22, w = 1) => L(d, '#fff', w, `opacity="${op}"`);  // highlight
 
-  /* ---------- render context: pattern + clip defs ---------- */
+  /* ---------- render context: defs, gradients, patterns ---------- */
   let seq = 0;
-  function makeCtx() { return { defs: [], uid: 'w' + (seq++).toString(36) + '_', n: 0 }; }
+  function makeCtx(thumb = false) { return { defs: [], uid: 'w' + (seq++).toString(36) + '_', n: 0, thumb }; }
+  function G(ctx) {
+    if (ctx.G) return ctx.G;
+    const u = ctx.uid, out = {};
+    const lin = (id, x2, y2, stops) => {
+      ctx.defs.push(`<linearGradient id="${u}${id}" x1="0" y1="0" x2="${x2}" y2="${y2}">${stops.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`).join('')}</linearGradient>`);
+      out[id] = `url(#${u}${id})`;
+    };
+    lin('cyl', 1, 0, [[0, '#000', 0.3], [0.22, '#000', 0.05], [0.5, '#fff', 0.1], [0.78, '#000', 0.05], [1, '#000', 0.32]]);
+    lin('tor', 1, 0, [[0, '#000', 0.26], [0.16, '#000', 0.03], [0.5, '#fff', 0.07], [0.84, '#000', 0.03], [1, '#000', 0.28]]);
+    lin('vert', 0, 1, [[0, '#fff', 0.08], [0.55, '#000', 0], [1, '#000', 0.16]]);
+    lin('skin', 1, 0, [[0, SKIN_DK, 0.34], [0.25, SKIN_DK, 0.05], [0.5, '#fff', 0.1], [0.75, SKIN_DK, 0.05], [1, SKIN_DK, 0.36]]);
+    lin('face', 1, 0, [[0, SKIN_DK, 0.3], [0.2, SKIN_DK, 0.04], [0.5, '#fff', 0.06], [0.8, SKIN_DK, 0.04], [1, SKIN_DK, 0.32]]);
+    lin('hair', 0, 1, [[0, '#7a5233', 1], [0.5, '#5b3a21', 1], [1, '#3f2716', 1]]);
+    lin('shoe', 0, 1, [[0, '#fff', 0.2], [0.45, '#fff', 0], [1, '#000', 0.28]]);
+    ctx.G = out;
+    return out;
+  }
+  const ov = (ctx, d, k = 'cyl', op = 1, extra = '') => `<path d="${d}" fill="${G(ctx)[k]}" opacity="${op}" ${extra}/>`;
   function clipTo(ctx, d) {
     const id = ctx.uid + 'c' + (ctx.n++);
     ctx.defs.push(`<clipPath id="${id}"><path d="${d}"/></clipPath>`);
@@ -76,30 +96,20 @@
     const b = col.hex, c = col.pat.c2 || detail(b, 1.2);
     let w = 8, h = 8, inner = `<rect width="40" height="40" fill="${b}"/>`;
     switch (col.pat.type) {
-      case 'stripe':
-        w = 7; h = 7; inner += `<rect width="2.4" height="7" fill="${c}"/>`; break;
-      case 'gingham':
-        w = 8; h = 8; inner += `<rect width="4" height="8" fill="${c}" opacity=".45"/><rect width="8" height="4" fill="${c}" opacity=".45"/>`; break;
-      case 'check': // windowpane
-        w = 26; h = 26; inner += `<path d="M0 .6H26M.6 0V26" stroke="${c}" stroke-width="1.1"/>`; break;
-      case 'glen':
-        w = 16; h = 16; inner += `<rect width="8" height="8" fill="${c}" opacity=".32"/><rect x="8" y="8" width="8" height="8" fill="${c}" opacity=".32"/><path d="M0 4H16M0 12H16M4 0V16M12 0V16" stroke="${c}" stroke-width=".55" opacity=".55"/>`; break;
-      case 'herringbone':
-        w = 8; h = 5; inner += `<path d="M0 5L4 0L8 5" fill="none" stroke="${c}" stroke-width=".9" opacity=".6"/>`; break;
-      case 'tweed':
-        w = 7; h = 7; inner += `<rect x="1" y="1" width="1.4" height="1.4" fill="${c}" opacity=".7"/><rect x="4.5" y="3.5" width="1.3" height="1.3" fill="${shade(b, 0.25)}" opacity=".7"/><rect x="2.5" y="5.2" width="1.2" height="1.2" fill="${c}" opacity=".5"/>`; break;
-      case 'cord':
-        w = 3.4; h = 10; inner += `<rect width="1.1" height="10" fill="${detail(b, 0.8)}" opacity=".85"/>`; break;
-      case 'quilt':
-        w = 18; h = 18; inner += `<path d="M0 0L18 18M18 0L0 18" stroke="${detail(b, 1.4)}" stroke-width=".9"/>`; break;
-      case 'heather':
-        w = 4; h = 4; inner += `<rect width="1" height="1" fill="${shade(b, 0.18)}"/><rect x="2" y="2" width="1" height="1" fill="${shade(b, -0.12)}"/>`; break;
-      case 'denim':
-        w = 4; h = 4; inner += `<path d="M0 4L4 0" stroke="${shade(b, 0.16)}" stroke-width=".8" opacity=".6"/>`; break;
-      case 'suede':
-        w = 5; h = 5; inner += `<rect x="1" y="1" width="1" height="1" fill="${shade(b, 0.12)}"/><rect x="3" y="3" width="1" height="1" fill="${shade(b, -0.1)}"/>`; break;
-      case 'wax':
-        w = 30; h = 30; inner += `<path d="M3 4Q8 12 6 22M18 2Q22 10 21 20" fill="none" stroke="${shade(b, 0.22)}" stroke-width="1" opacity=".5"/>`; break;
+      case 'stripe': w = 7; h = 7; inner += `<rect width="2.4" height="7" fill="${c}"/>`; break;
+      case 'gingham': inner += `<rect width="4" height="8" fill="${c}" opacity=".45"/><rect width="8" height="4" fill="${c}" opacity=".45"/>`; break;
+      case 'check': w = 26; h = 26; inner += `<path d="M0 .6H26M.6 0V26" stroke="${c}" stroke-width="1.1"/>`; break;
+      case 'glen': w = 16; h = 16; inner += `<rect width="8" height="8" fill="${c}" opacity=".32"/><rect x="8" y="8" width="8" height="8" fill="${c}" opacity=".32"/><path d="M0 4H16M0 12H16M4 0V16M12 0V16" stroke="${c}" stroke-width=".55" opacity=".55"/>`; break;
+      case 'herringbone': w = 8; h = 5; inner += `<path d="M0 5L4 0L8 5" fill="none" stroke="${c}" stroke-width=".9" opacity=".6"/>`; break;
+      case 'tweed': w = 7; h = 7; inner += `<rect x="1" y="1" width="1.4" height="1.4" fill="${c}" opacity=".7"/><rect x="4.5" y="3.5" width="1.3" height="1.3" fill="${shade(b, 0.25)}" opacity=".7"/><rect x="2.5" y="5.2" width="1.2" height="1.2" fill="${c}" opacity=".5"/>`; break;
+      case 'cord': w = 3.4; h = 10; inner += `<rect width="1.1" height="10" fill="${detail(b, 0.8)}" opacity=".85"/><rect x="2" width=".6" height="10" fill="${shade(b, 0.15)}" opacity=".6"/>`; break;
+      case 'quilt': w = 18; h = 18; inner += `<path d="M0 0L18 18M18 0L0 18" stroke="${detail(b, 1.4)}" stroke-width=".9"/><path d="M0 2L16 18M2 0L18 16M16 0L0 16M18 2L2 18" stroke="${shade(b, 0.14)}" stroke-width=".6" opacity=".6"/>`; break;
+      case 'heather': w = 4; h = 4; inner += `<rect width="1" height="1" fill="${shade(b, 0.18)}"/><rect x="2" y="2" width="1" height="1" fill="${shade(b, -0.12)}"/>`; break;
+      case 'denim': w = 4; h = 4; inner += `<path d="M0 4L4 0" stroke="${shade(b, 0.16)}" stroke-width=".8" opacity=".6"/>`; break;
+      case 'suede': w = 5; h = 5; inner += `<rect x="1" y="1" width="1" height="1" fill="${shade(b, 0.12)}"/><rect x="3" y="3" width="1" height="1" fill="${shade(b, -0.1)}"/>`; break;
+      case 'wax': w = 30; h = 30; inner += `<path d="M3 4Q8 12 6 22M18 2Q22 10 21 20" fill="none" stroke="${shade(b, 0.22)}" stroke-width="1" opacity=".5"/>`; break;
+      case 'knit': w = 4; h = 4; inner += `<path d="M0 0L2 3L4 0" fill="none" stroke="${shade(b, dark(b) ? 0.1 : -0.08)}" stroke-width=".5" opacity=".7"/>`; break;
+      case 'tartan': w = 24; h = 24; inner = `<rect width="24" height="24" fill="#2c4a38"/><rect y="9" width="24" height="6" fill="#1f2b45" opacity=".85"/><rect x="9" width="6" height="24" fill="#1f2b45" opacity=".6"/><path d="M0 12H24M12 0V24" stroke="#a3302c" stroke-width="1"/><path d="M0 3H24M3 0V24" stroke="#d8c27a" stroke-width=".5" opacity=".7"/>`; break;
       default: break;
     }
     ctx.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" width="${w}" height="${h}">${inner}</pattern>`);
@@ -116,8 +126,6 @@
     }
     const l = ARM[ARM.length - 1]; return [l[1], l[2]];
   }
-
-  // Sleeve outline (left arm). e = how far the garment sits off the body.
   function sleevePts(e, endY, o = {}) {
     const sx = o.sx ?? 118, sy = o.sy ?? 175, k = o.k ?? 0.35, flare = o.flare || 0;
     const rows = ARM.filter(a => a[0] > 200 && a[0] < endY - 6);
@@ -136,10 +144,22 @@
   function ribLines(x1, x2, y1, y2, st, step = 4) {
     let d = '';
     for (let x = x1 + step / 2; x < x2; x += step) d += `M${n1(x)} ${y1 + 1}V${y2 - 1}`;
-    return L(d, st, 0.6, 'opacity=".5"');
+    return L(d, st, 0.6, 'opacity=".45"');
   }
-
-  // Torso outline (left half). neck = points from centre top to the neck side.
+  // Sleeve with cylinder shading and elbow / cuff folds
+  function sleeve(ctx, fill, st, e, endY, o = {}) {
+    const d = smooth(sleevePts(e, endY, o));
+    const k = o.k ?? 0.35;
+    let s = P(d, fill, st) + ov(ctx, d, 'cyl');
+    if (endY > 360) {
+      const [c, w] = armAt(338), inn = c + w + e * k, out = c - w - e;
+      s += F(`M${n1(inn - 1)} 328 Q${n1(inn - 7)} 333 ${n1(inn - 12)} 330 M${n1(inn - 1)} 341 Q${n1(inn - 9)} 347 ${n1(inn - 15)} 342 M${n1(out + 1)} 334 Q${n1(out + 6)} 338 ${n1(out + 10)} 335`, 0.24);
+      s += F(`M${n1(inn - 2)} 258 Q${n1(inn - 7)} 292 ${n1(inn - 4)} 322`, 0.1);
+      const [c2, w2] = armAt(endY - 18);
+      s += F(`M${n1(c2 - w2 - e + 3)} ${endY - 20} Q${n1(c2)} ${endY - 14} ${n1(c2 + w2 + e * k - 3)} ${endY - 21}`, 0.14);
+    }
+    return s;
+  }
   function torsoL(e, hemY, neck, o = {}) {
     const sx = o.sx ?? 118, sy = o.sy ?? 175, waist = o.waist ?? 147, hip = o.hip ?? 146;
     return neck.concat([
@@ -147,293 +167,437 @@
       [139 - e, 262], [waist - e, 330], [hip - e, hemY, 1], [200, hemY, 1]
     ]);
   }
+  const torsoShade = (ctx, d) => ov(ctx, d, 'tor') + ov(ctx, d, 'vert', 0.7);
+  // collar back that wraps behind the neck (drawn before the body)
+  function backBand(ctx, fill, st, x1, top, bottom) {
+    const d = `M${x1} ${bottom} Q${x1} ${top + 6} ${x1 + 6} ${top} L${400 - x1 - 6} ${top} Q${400 - x1} ${top + 6} ${400 - x1} ${bottom} Z`;
+    return P(d, fill, st, 1.1) + `<path d="${d}" fill="#000" opacity=".16"/>`;
+  }
 
   /* ---------- the person ---------- */
-  function bodyBase() {
-    const out = [];
-    // arms (skin)
+  function bodyBase(ctx) {
+    const g = G(ctx), out = [];
+    // arms
     const armOuter = ARM.slice(1).map(([y, c, w]) => [c - w, y]);
     const armInner = ARM.slice(1).reverse().map(([y, c, w]) => [c + w, y]);
-    out.push(both(P(smooth([[124, 172]].concat(armOuter, armInner, [[140, 200]])), SKIN, SKIN_LINE, 1.1)));
-    // torso skin (shows through open collars)
+    const ad = smooth([[124, 172]].concat(armOuter, armInner, [[140, 200]]));
+    out.push(both(P(ad, SKIN, SKIN_LINE, 1.1) + ov(ctx, ad, 'skin')));
+    // torso skin (seen through open collars)
     out.push(P(sym([[200, 150], [183, 148], [152, 162], [118, 175, 1], [126, 205], [137, 236], [139, 262], [147, 330], [146, 410, 1], [200, 410, 1]]), SKIN, SKIN_LINE, 1.1));
     out.push(L('M186 176 Q200 184 214 176', SKIN_SH, 1.2, 'opacity=".6"'));
+    // socks
+    out.push(both(P('M161 788 H193 L192.5 820 H162 Z', SOCK, shade(SOCK, 0.25), 0.8)));
     // neck
-    out.push(P('M182 106 L182 154 Q200 164 218 154 L218 106 Z', SKIN, SKIN_LINE, 1.1));
-    out.push(`<path d="M183 118 Q200 146 217 118 L217 110 L183 110 Z" fill="${SKIN_SH}" opacity=".55"/>`);
-    out.push('<g transform="translate(0 -10)">');
-    // ears
-    out.push(both(P('M167 94 Q156 91 156 103 Q157 116 168 118', SKIN, SKIN_LINE, 1.1) + L('M164 99 Q160 103 163 110', SKIN_LINE, 1, 'opacity=".6"')));
+    const nd = 'M182 100 L182 154 Q200 164 218 154 L218 100 Z';
+    out.push(P(nd, SKIN, SKIN_LINE, 1.1) + ov(ctx, nd, 'skin'));
+    out.push(`<path d="M182 108 Q200 146 218 108 L218 100 L182 100 Z" fill="${SKIN_DK}" opacity=".24"/>`);
+    out.push(L('M198 141 Q200 145 202 141', SKIN_SH, 1.1, 'opacity=".7"'));
+    out.push(both(L('M186 128 Q191 142 196 153', SKIN_SH, 1, 'opacity=".35"')));
+    // ears (behind the face edge)
+    out.push(both(P('M166 84 Q157 80 155.5 91 Q155 102 159.5 107.5 Q163 111 167 109', SKIN, SKIN_LINE, 1.1)
+      + L('M162 88 Q158.5 94 160.5 101 Q162.5 103.5 164 100.5', SKIN_LINE, 0.9, 'opacity=".55"')));
     // face
-    out.push(P(sym([[200, 50], [183, 53], [170, 63], [164, 82], [165, 104], [169, 121], [178, 134], [190, 142], [200, 145]]), SKIN, SKIN_LINE, 1.2));
-    // hair: short, brown, side part
-    out.push(P('M163 106 C160 94 159 80 163 69 C168 55 182 45 200 44 C219 43 235 51 239 67 C241 80 240 94 237 106 L233.5 106 C233 96 232 88 229 82 C222 74 211 70.5 200 71.5 C190 72 180 75 173 80 C169 86 168 96 167 106 Z', HAIR, HAIR_D, 1.2));
-    out.push(L('M182 48 Q178 58 175 70', HAIR_D, 1.6));
-    out.push(L('M186 54 Q208 49 230 62 M190 63 Q212 58 233 72', HAIR_L, 1.4, 'opacity=".8"'));
-    // brows, eyes, nose, mouth
-    out.push(L('M176 89 Q184 85 193 88 M207 88 Q216 85 224 89', HAIR_D, 3.2));
-    out.push(both(`<ellipse cx="185" cy="99" rx="5.4" ry="3.1" fill="#fff"/>` + C(185.6, 99, 2.6, '#5a4434', 'none', 0) + C(185.6, 99, 1.1, '#1d1611', 'none', 0) + L('M179.4 98.2 Q185 94.4 190.8 98', '#3e2b1f', 1.4)));
-    out.push(L('M199 101 Q197 111 194.5 116 Q199 120.5 204.5 117', SKIN_LINE, 1.5));
-    out.push(L('M190 129 Q200 134 210 129', '#b0665a', 2.1));
-    out.push(L('M195 134 Q200 136 205 134', SKIN_SH, 1.2, 'opacity=".8"'));
-    out.push('</g>');
+    const fd = sym([[200, 41], [184, 43], [171, 52], [164, 71], [164, 91], [167, 107], [173, 120], [183, 130], [193, 135], [200, 136]]);
+    out.push(P(fd, SKIN, SKIN_LINE, 1.2) + ov(ctx, fd, 'face'));
+    out.push(both(`<ellipse cx="176" cy="104" rx="7" ry="5" fill="#e59a84" opacity=".16"/>`));
+    out.push(`<ellipse cx="200" cy="129.5" rx="7" ry="2.6" fill="${SKIN_DK}" opacity=".12"/>`);
+    out.push(both(`<path d="M166 98 Q169 121 186 132 Q175 120 171.5 100 Z" fill="${SKIN_DK}" opacity=".14"/>`));
+    // hair: short, brown, side part on his right
+    out.push(P('M164 96 C161 82 161 68 165 58 C170 44 184 33 202 32 C220 31 234 39 239 54 C242 64 241 80 237 96 L234 96 C233.5 86 232 78 229 72 C224 64 215 60 205 60.5 C195 61 186 63 179 65 C173 68 169 74 168 81 C167 87 167 92 167 96 Z', g.hair, HAIR_D, 1.1));
+    out.push(both(`<path d="M164.5 96 L167.5 96 L167.6 103 L165.2 103 Z" fill="${HAIR_D}" opacity=".55"/>`));
+    out.push(L('M181 41 Q178 52 175.5 63', HAIR_D, 1.4));
+    out.push(L('M185 39 Q209 33 233 47 M183 47 Q207 41 235 57 M182 55 Q206 49 236 66', HAIR_L, 1.2, 'opacity=".75"'));
+    out.push(L('M188 43 Q210 39 228 49 M186 51 Q212 46 232 58', '#a87c55', 0.7, 'opacity=".6"'));
+    out.push(L('M178 40 Q170 50 166 66 M176 50 Q169 60 166.5 76', HAIR_D, 1, 'opacity=".7"'));
+    // brows
+    out.push(both(`<path d="M174 79 Q182 73.5 193 76.2 L193 78.8 Q183 76.8 175.5 81 Z" fill="${HAIR_D}"/>`));
+    // eyes
+    out.push(both(
+      `<path d="M178.5 89 Q185 84.6 191.5 88.6 Q185 92.8 178.5 89 Z" fill="#f8f3ee"/>`
+      + C(185.4, 88.8, 2.75, '#6b5137', 'none', 0) + C(185.4, 88.8, 1.25, '#17110c', 'none', 0) + C(186.3, 87.8, 0.6, '#fff', 'none', 0)
+      + L('M178 88.9 Q185 83.6 192 88.4', '#3a271b', 1.5)
+      + L('M179.5 85.4 Q185.5 81.6 191 84.8', SKIN_LINE, 0.8, 'opacity=".55"')
+      + L('M180 90.6 Q185.5 92.8 190.5 90.2', SKIN_SH, 0.8, 'opacity=".8"')));
+    // nose
+    out.push(L('M196.4 89 Q195.4 100 193.8 108', SKIN_SH, 1.4, 'opacity=".55"'));
+    out.push(L('M193 109.5 Q191.3 113.5 195 114.6 M207 109.5 Q208.7 113.5 205 114.6', SKIN_LINE, 1.1));
+    out.push(L('M196.6 115 Q200 116.6 203.4 115', SKIN_LINE, 1));
+    out.push(`<ellipse cx="200" cy="117.2" rx="5" ry="1.3" fill="${SKIN_DK}" opacity=".2"/>`);
+    // mouth
+    out.push(`<path d="M191 122 Q195.5 120.1 200 121 Q204.5 120.1 209 122 Q200 123.6 191 122 Z" fill="#c07a68"/>`);
+    out.push(`<path d="M193 123.2 Q200 128 207 123.2 Q200 124.4 193 123.2 Z" fill="#d38f80"/>`);
+    out.push(L('M190.5 122.2 Q200 124.2 209.5 122.2', '#8c4c40', 1));
+    out.push(L('M195 129.5 Q200 131 205 129.5', SKIN_SH, 1, 'opacity=".7"'));
     return out.join('');
   }
-  function hands() {
-    const h = P(smooth([[104, 455], [101, 470], [101, 487], [105, 500], [113, 508], [121, 505.5], [126, 496], [128, 477], [127, 455]]), SKIN, SKIN_LINE, 1.1)
-      + L('M124 465 Q127.5 476 121 488', SKIN_LINE, 1, 'opacity=".7"') + L('M108 496 Q110 502 112 505 M114 497 Q116 503 118 505', SKIN_LINE, 0.8, 'opacity=".55"');
+  function hands(ctx) {
+    const hd = 'M104 455 C102 465 101 474 102 484 C103 492 104 498 107 503 C109 507 113 509 117 508 C121 507 124 503 125.5 497 C127 490 128.5 480 128 470 C127.5 464 127 459 127 455 Z';
+    const th = 'M119.5 463 C124.5 468 126.5 477 124.8 486 C124 489.5 120.8 489.5 120.2 486.5 C119.6 478 118.6 470 119.5 463 Z';
+    const h = P(hd, SKIN, SKIN_LINE, 1.1) + ov(ctx, hd, 'skin')
+      + L('M108 488 Q110 497 110 504 M113 489 Q115 498 114.5 507.5 M118 489 Q120 497 119.5 507', SKIN_LINE, 0.8, 'opacity=".5"')
+      + L('M105 484 Q113 487 122 485', SKIN_LINE, 0.7, 'opacity=".3"')
+      + P(th, SKIN, SKIN_LINE, 0.8) + ov(ctx, th, 'skin', 0.4);
     return both(h);
   }
 
   /* ---------- shirts ---------- */
   function collarLeaf(kind) {
-    if (kind === 'ocbd') return [[184, 130], [177, 150], [176, 188, 1], [199, 180, 1], [191, 149]];
-    if (kind === 'polo') return [[185, 132], [177, 150], [173, 175, 1], [197, 169, 1], [190, 149]];
-    return [[184, 130], [175, 148], [168, 179, 1], [199, 176, 1], [191, 148]];
+    if (kind === 'ocbd') return [[184, 137], [176, 153], [174, 186, 1], [199, 178, 1], [191, 152]];
+    if (kind === 'polo') return [[185, 139], [176, 153], [171, 174, 1], [197, 168, 1], [190, 152]];
+    return [[184, 137], [173, 151], [163, 175, 1], [199, 173, 1], [191, 151]];
+  }
+  const COLLAR_SHADOW = { ocbd: 'M175.5 189 L199 181', polo: 'M172.5 177 L197 171', dress: 'M164.5 178 L199 176' };
+  function collarTop(ctx, col, fill, st, kind) {
+    const leaf = smooth(collarLeaf(kind), true, 0.5);
+    return both(F(COLLAR_SHADOW[kind], 0.22, 2.2) + P(leaf, fill, st) + ov(ctx, leaf, 'vert', 0.8)
+      + (kind === 'ocbd' ? C(177, 181, 1.5, shade(col.hex, 0.3), detail(col.hex)) : ''));
   }
   function wovenShirt(col, ctx, kind) {
     const fill = paint(ctx, col), st = edge(col.hex), dt = detail(col.hex);
-    let m = P(sym(torsoL(2, 404, [[200, 182, 1], [188, 154], [184, 147]])), fill, st);
-    m += L('M196.5 182V402 M203.5 182V402', dt, 0.9);
-    for (const y of [198, 234, 270, 306, 342]) m += C(200, y, 1.7, shade(col.hex, 0.35), dt);
-    if (kind === 'ocbd') m += P('M214 236 H237 V261 Q225.5 265 214 261 Z', fill, dt, 1);
-    m += both(P(smooth(sleevePts(2, 452)), fill, st) + cuffBand(2, 452, 13, fill, st));
-    let top = both(P(smooth(collarLeaf(kind), true, 0.5), fill, st));
-    if (kind === 'ocbd') top += both(C(179, 183, 1.5, shade(col.hex, 0.35), dt));
-    return { main: m, top };
+    let left = torsoL(2, 404, [[200, 182, 1], [188, 154], [184, 147]]);
+    const hemB = ctx.thumb ? 440 : 404;
+    if (ctx.thumb) left = left.slice(0, -2).concat([[144, 418, 1], [168, 433], [200, 440, 1]]);
+    const d = sym(left);
+    let m = P(d, fill, st) + torsoShade(ctx, d);
+    m += P(`M196 182 H204 V${hemB - 2} H196 Z`, fill, dt, 0.8) + F(`M204.6 186 V${hemB - 4}`, 0.12, 1.4);
+    for (const y of [198, 234, 270, 306, 342, 378]) m += C(200, y, 1.8, shade(col.hex, 0.3), dt, 0.7);
+    if (kind === 'ocbd') m += P('M213 236 H237 V260 Q225 264 213 260 Z', fill, dt, 1) + F('M214 262.5 Q225 266.5 236 262.5', 0.15);
+    m += both(F('M137 244 Q150 252 162 254', 0.16) + F('M141 300 Q150 309 158 311', 0.1));
+    if (!ctx.thumb) m += both(F('M158 368 Q161 379 157 391 M171 371 Q174 381 170 392', 0.16));
+    m += both(sleeve(ctx, fill, st, 2, 452) + cuffBand(2, 452, 13, fill, st) + C(124, 446, 1.3, shade(col.hex, 0.3), dt, 0.6));
+    return { main: m, top: collarTop(ctx, col, fill, st, kind), back: backBand(ctx, fill, st, 176, 128, 152) };
   }
   function knitPolo(col, ctx, long) {
-    const fill = paint(ctx, col), st = edge(col.hex), dt = detail(col.hex);
-    let m = P(sym(torsoL(2.5, 404, [[200, 166, 1], [189, 153], [184, 147]])), fill, st);
-    m += P('M195 151 H205 V214 H195 Z', fill, dt, 1);
+    const c2 = col.pat ? col : Object.assign({}, col, { pat: { type: 'knit' } });
+    const fill = paint(ctx, c2), st = edge(col.hex), dt = detail(col.hex);
+    const d = sym(torsoL(2.5, 404, [[200, 166, 1], [189, 153], [184, 147]]));
+    let m = P(d, fill, st) + torsoShade(ctx, d);
+    m += P('M195 151 H205 V214 H195 Z', fill, dt, 1) + F('M195 215 H205', 0.2);
     m += C(200, 186, 1.8, shade(col.hex, 0.3), dt) + C(200, 203, 1.8, shade(col.hex, 0.3), dt);
-    if (long) m += both(P(smooth(sleevePts(2.5, 452)), fill, st) + cuffBand(2.5, 452, 10, fill, st));
-    else m += both(P(smooth(sleevePts(2.5, 286, { flare: 2 })), fill, st) + cuffBand(2.5, 286, 8, fill, st));
-    const top = both(P(smooth(collarLeaf('polo'), true, 0.5), fill, st));
-    return { main: m, top };
+    m += both(F('M137 244 Q150 252 162 254', 0.16));
+    if (!ctx.thumb) m += both(F('M158 370 Q161 380 157 391 M171 372 Q174 382 170 392', 0.16));
+    if (long) m += both(sleeve(ctx, fill, st, 2.5, 452) + cuffBand(2.5, 452, 10, fill, st) + ribLines(...bandAt(447, 2.5), 442, 452, dt, 3));
+    else m += both(sleeve(ctx, fill, st, 2.5, 286, { flare: 2 }) + cuffBand(2.5, 286, 8, fill, st) + F('M108 252 Q114 260 112 270', 0.14));
+    return { main: m, top: collarTop(ctx, col, fill, st, 'polo'), back: backBand(ctx, fill, st, 177, 130, 152) };
   }
 
   /* ---------- pants ---------- */
   const FIT = { slacks: 37, chinos: 37, cords: 39, 'perf-5pocket': 34, denim: 36 };
+  const HEM = 798;
   function pants(col, ctx, kind) {
     const fill = paint(ctx, col), st = edge(col.hex), dt = detail(col.hex);
-    const hw = FIT[kind] / 2, ac = 176;
-    const left = [[200, 380, 1], [147, 380, 1], [143, 420], [145, 480], [151, 600], [ac - hw, 788, 1], [ac + hw, 788, 1], [194, 600], [198, 482], [200, 466, 1]];
-    let m = P(sym(left), fill, st);
-    m += L('M147 392 H253', dt, 1);
-    // belt loops
-    m += [160, 184, 216, 240].map(x => P(`M${x - 1.6} 379.5 H${x + 1.6} V394 H${x - 1.6} Z`, fill, dt, 0.8)).join('');
-    // fly
-    m += L('M203.5 392 V438 Q203.5 447 196 449', dt, 1);
+    const hw = FIT[kind] / 2, ac = 176, H = HEM;
+    const d = sym([[200, 380, 1], [147, 380, 1], [143, 420], [145, 480], [151, 600], [ac - hw, H, 1], [ac + hw, H, 1], [194, 600], [198, 482], [200, 466, 1]]);
+    let m = P(d, fill, st);
+    const leg = smooth([[147, 384, 1], [143, 420], [145, 480], [151, 600], [ac - hw, H, 1], [ac + hw, H, 1], [194, 600], [198, 482], [201, 462], [200, 384, 1]]);
+    m += both(ov(ctx, leg, 'cyl', 0.9));
+    m += P('M147 380 H253 V392 H147 Z', fill, st, 1) + ov(ctx, 'M147 380 H253 V392 H147 Z', 'vert', 0.8);
+    m += [160, 184, 216, 240].map(x => P(`M${x - 1.7} 379.5 H${x + 1.7} V395 H${x - 1.7} Z`, fill, dt, 0.8)).join('');
+    m += L('M203.5 392 V438 Q203.5 447 196 449', dt, 1) + F('M200.5 392 V446', 0.18, 1.2);
     if (kind === 'perf-5pocket' || kind === 'denim') {
       const s = kind === 'denim' ? '#c99a4e' : dt;
-      m += both(L('M172 392 Q170 414 147.5 419', s, 1.1));
-      m += L('M226 393 Q227 404 238 404', s, 0.9);
+      m += both(L('M172 392 Q170 414 147.5 419', s, 1.1) + F('M171 394 Q169 413 148 417.5', 0.15, 1.6));
+      m += P('M224 393 Q225 404 238 404 L238 393 Z', fill, s, 0.9);
       if (kind === 'denim') {
         m += both(L('M174 393 Q172 417 147.5 423', s, 0.9, 'stroke-dasharray="2 2"'));
-        m += both(L('M150 430 L154 600 L159 786', s, 0.8, 'stroke-dasharray="2 2" opacity=".7"'));
+        m += both(L('M150 430 L154 600 L159 794', s, 0.8, 'stroke-dasharray="2 2" opacity=".7"'));
+        m += both(C(171.5, 394.5, 1.3, '#b88a45', '#7a5a2a', 0.6) + C(148.5, 418, 1.3, '#b88a45', '#7a5a2a', 0.6));
+        m += C(200, 386, 2.4, '#b9b3a6', '#7a7468', 0.8);
       }
     } else {
-      m += both(L('M153 394 L162 438', dt, 1.1));
+      m += both(L('M153 394 L162 438', dt, 1.1) + F('M155 396 L163 436', 0.12, 1.8));
+      if (kind === 'slacks') m += P('M198 380 H207 V392 H198 Z', fill, dt, 0.8) + C(203, 386, 1.3, shade(col.hex, -0.3), dt, 0.5);
     }
-    if (kind === 'slacks') m += both(L(`M176 470 V786`, shade(col.hex, dark(col.hex) ? 0.14 : -0.12), 1, 'opacity=".9"'));
-    m += both(L('M158 598 Q172 604 188 598', dt, 0.8, 'opacity=".45"'));
-    m += both(L(`M${ac - hw + 3} 780 Q${ac} 774 ${ac + hw - 3} 780`, dt, 0.8, 'opacity=".5"'));
+    if (kind === 'slacks') m += both(HL(`M176 470 V${H - 2}`, dark(col.hex) ? 0.18 : 0.35, 1.2) + F(`M177.3 470 V${H - 2}`, 0.12, 0.8));
+    // folds: crotch whiskers, knee, break over the shoe
+    m += both(F('M197 470 Q190 462 182 459 M196 481 Q188 475 179 473', 0.14));
+    m += both(F('M158 596 Q172 601 188 595', 0.1));
+    m += both(F(`M${ac - hw + 2} ${H - 12} Q${ac} ${H - 5} ${ac + hw - 2} ${H - 13}`, 0.2) + F(`M${ac - hw + 4} ${H - 26} Q${ac - 4} ${H - 21} ${ac + hw - 9} ${H - 28}`, 0.1));
     return { main: m };
   }
 
   /* ---------- belt ---------- */
   function belt(col, ctx) {
-    const st = edge(col.hex), metal = '#c9c1ae', ml = '#8c8475';
-    let m = P('M147 381 H253 V391.5 H147 Z', paint(ctx, col), st, 1);
-    m += L('M149 383 H251 M149 389.5 H251', shade(col.hex, 0.2), 0.6, 'stroke-dasharray="2 1.6" opacity=".7"');
+    const st = edge(col.hex), metal = '#cbc3b0', ml = '#857d6e';
+    const d = 'M147 381 H253 V391.5 H147 Z';
+    let m = P(d, paint(ctx, col), st, 1) + ov(ctx, d, 'shoe', 1);
+    m += L('M149 383 H251 M149 389.5 H251', shade(col.hex, 0.25), 0.6, 'stroke-dasharray="2 1.6" opacity=".7"');
     m += `<rect x="191.5" y="378.5" width="17" height="15.5" rx="2" fill="${metal}" stroke="${ml}" stroke-width="1"/>`;
     m += `<rect x="194.5" y="381.5" width="11" height="9.5" rx="1" fill="${col.hex}" stroke="${ml}" stroke-width=".8"/>`;
-    m += L('M199 386.2 H207', ml, 1.3);
+    m += L('M199 386.2 H207', ml, 1.3) + HL('M193 380.5 H206', 0.6, 0.8);
     return { main: m };
   }
 
-  /* ---------- shoes ---------- */
-  const SHOE = {
-    dress: [[160, 772], [157, 794], [151, 808], [151, 817], [158, 822.5], [177, 823.5], [191, 820.5], [197, 811], [197, 793], [195, 772]],
-    round: [[159, 772], [156, 794], [149, 808], [149, 818], [157, 824], [177, 825], [192, 822], [198.5, 812], [198, 793], [195, 772]],
-    point: [[160, 772], [157, 794], [150, 810], [146, 821], [155, 825], [176, 825], [191, 821], [197, 810], [197, 793], [195, 772]]
-  };
-  function shoe(col, ctx, kind) {
-    const fill = paint(ctx, col), st = edge(col.hex), dt = detail(col.hex);
-    const shape = kind === 'western-boot' ? SHOE.point : (kind === 'leather-sneaker' || kind === 'dress-sneaker' || kind === 'chelsea') ? SHOE.round : SHOE.dress;
-    const soleH = { oxford: 2.5, loafer: 2.5, chelsea: 4, 'dress-sneaker': 7, 'leather-sneaker': 8, 'western-boot': 3 }[kind];
-    const soleCol = col.sole || '#2b1d14';
-    const sole = shape.map(([x, y]) => [177 + (x - 177) * 1.035, y > 800 ? y + soleH : y + soleH * 0.4]);
-    let s = P(smooth(sole), soleCol, edge(soleCol), 1);
-    if (soleH >= 7) s += L(`M150 ${818 + soleH * 0.45} Q177 ${825 + soleH * 0.5} 199 ${815 + soleH * 0.45}`, edge(soleCol), 0.7, 'opacity=".55"');
-    s += P(smooth(shape), fill, st, 1.2);
-    const lace = col.lace || (dark(col.hex) ? shade(col.hex, -0.4) : shade(col.hex, -0.45));
-    switch (kind) {
-      case 'oxford':
-        s += P('M171 784 H183 L182 799 H172 Z', shade(col.hex, -0.12), st, 0.8);
-        s += L('M172 788 H182 M172 792 H182 M172.5 796 H181.5', dark(col.hex) ? '#5a5a5a' : lace, 1);
-        s += L('M153.5 807 Q176 799 197 806', dt, 1);
-        s += `<ellipse cx="164" cy="815" rx="5" ry="1.8" fill="#fff" opacity=".22"/>`;
-        break;
-      case 'loafer':
-        s += P('M157.5 793 Q177 787 196.5 793 L196.5 799 Q177 793.5 157.5 799 Z', shade(col.hex, -0.1), st, 0.8);
-        s += `<ellipse cx="177" cy="795.5" rx="5" ry="1.4" fill="${shade(col.hex, -0.5)}"/>`;
-        s += L('M156.5 801 Q158 817 177 818.5 Q195 817 197 801', dt, 0.9, 'stroke-dasharray="1.6 1.4"');
-        if (!col.pat) s += `<ellipse cx="164" cy="814" rx="4.5" ry="1.6" fill="#fff" opacity=".2"/>`;
-        break;
-      case 'chelsea':
-        s += P('M156.5 774 H161 Q162 788 159 799 L154.5 797 Z', col.gore || shade(col.hex, -0.38), st, 0.7);
-        s += P('M193.5 774 H197.5 L198.5 797 L195 798 Z', col.gore || shade(col.hex, -0.38), st, 0.7);
-        s += L('M151.5 818.5 Q177 826 197 817.5', shade(col.hex, dark(col.hex) ? 0.3 : 0.25), 0.8, 'stroke-dasharray="1.6 1.4"');
-        break;
-      case 'dress-sneaker':
-        s += P('M170 782 H184 L183.5 802 H170.5 Z', shade(col.hex, -0.08), st, 0.8);
-        s += L('M171 786 H183 M171 790 H183 M171 794 H183 M171 798 H183', col.lace || (dark(col.hex) ? '#e8e2d4' : shade(col.hex, -0.4)), 1.1);
-        s += L('M153 806 Q176 800 198 806', dt, 0.9);
-        break;
-      case 'leather-sneaker':
-        s += P('M170 781 H184 L183.5 803 H170.5 Z', shade(col.hex, -0.06), st, 0.8);
-        s += L('M171 785 H183 M171 789 H183 M171 793 H183 M171 797 H183 M171 801 H183', col.lace || shade(col.hex, -0.35), 1);
-        s += L('M151 814 Q177 820 198 813', shade(col.hex, -0.3), 0.7, 'stroke-dasharray="1.4 1.4"');
-        if (col.accent) s += P('M152 808 Q156 799 167 800 Q162 806 159 814 Z', col.accent, edge(col.accent), 0.7);
-        break;
-      case 'western-boot':
-        s += L('M156 811 Q166 801 177 806 Q186 800 196 806', shade(col.hex, 0.3), 0.9);
-        s += L('M150.5 818 Q170 825 196 817', shade(col.hex, 0.2), 0.7, 'stroke-dasharray="1.6 1.4"');
-        s += `<ellipse cx="160" cy="816" rx="4.5" ry="1.6" fill="#fff" opacity=".2"/>`;
-        break;
+  /* ---------- shoes (side profile) ---------- */
+  const PW = (d, f, s, w = 1.1, extra = '') => P(d, f, s, w, NS + ' ' + extra);
+  const PL = (d, s, w = 0.8, extra = '') => L(d, s, w, NS + ' ' + extra);
+  function dressSole(soleC, heelH) {
+    const se = edge(soleC);
+    let s = PW(smooth([[3, -9, 1], [1, -6], [6, -2], [20, -1], [100, -1], [147, -10, 1], [150, -heelH + 1, 1], [100, -6], [20, -6]]), soleC, se, 1);
+    s += PW(`M148 -${heelH} H200 L198.5 0 H153 Z`, shade(soleC, 0.18), se, 1);
+    for (let y = heelH - 6; y > 3; y -= 6) s += PL(`M151 -${y} H199`, se, 0.6, 'opacity=".55"');
+    s += `<path d="M153 -2.6 H198.6 L198.5 0 H153 Z" fill="#141010"/>`;
+    return s;
+  }
+  function eyelets(x0, y0, x1, y1, n, fill, lace) {
+    let s = '';
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1), x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+      if (i < n - 1) { const t2 = (i + 1) / (n - 1); s += PL(`M${n1(x)} ${n1(y - 1.5)} L${n1(x0 + (x1 - x0) * t2)} ${n1(y0 + (y1 - y0) * t2 - 2.5)}`, lace, 1.6); }
+      s += C(x, y, 1, fill, 'none', 0);
     }
-    return { main: both(s) };
+    return s;
+  }
+  function shoeProfile(col, ctx, kind) {
+    const fill = paint(ctx, col), st = edge(col.hex), dt = detail(col.hex);
+    const soleC = col.sole || '#2b1d14';
+    const lace = col.lace || (dark(col.hex) ? '#4a4a4e' : shade(col.hex, -0.45));
+    const eye = dark(col.hex) ? '#777' : shade(col.hex, -0.55);
+    const shine = (x, y, rx, ry, a) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#fff" opacity=".24" transform="rotate(${a} ${x} ${y})"/>`;
+    let s = '', up;
+    switch (kind) {
+      case 'oxford': {
+        s += dressSole(soleC, 17);
+        up = smooth([[3, -9, 1], [0, -20], [6, -33], [30, -46], [62, -56], [88, -65], [104, -72, 1], [140, -69], [176, -68], [193, -72, 1], [201, -52], [199, -17, 1], [150, -17], [100, -6], [20, -6]]);
+        s += PW('M110 -72 Q114 -81 125 -80 L122 -72 Z', shade(col.hex, -0.1), st, 0.8);
+        s += PW(up, fill, st, 1.2) + ov(ctx, up, 'shoe');
+        s += PL('M28 -45 Q18 -27 21 -7', dt, 1) + PL('M31 -44.5 Q21.5 -27 24 -7', shade(col.hex, 0.22), 0.7, 'stroke-dasharray="1.5 1.5"');
+        s += PL('M97 -67 Q106 -48 122 -34 Q136 -24 147 -17', dt, 0.9);
+        s += PL('M187 -71 Q185 -44 189 -17', dt, 0.8);
+        s += PL('M95 -67 L121 -76', dt, 1);
+        s += eyelets(98, -67, 117, -74, 5, eye, lace);
+        s += shine(46, -44, 17, 3.6, -16) + shine(150, -60, 14, 2.6, -2);
+        s += PL('M10 -8.5 L147 -18.5', shade(soleC, 0.35), 0.6, 'stroke-dasharray="1.6 1.6" opacity=".7"');
+        break;
+      }
+      case 'loafer': {
+        s += dressSole(soleC, 16);
+        s += PW('M108 -61 Q140 -60 170 -57 Q186 -61 195 -63 L195 -65 Q170 -63.5 140 -64 Q120 -64 108 -61 Z', shade(col.hex, -0.55), st, 0.6);
+        up = smooth([[3, -9, 1], [0, -19], [6, -31], [30, -42], [60, -50], [86, -57], [104, -61, 1], [128, -56], [158, -54], [184, -59], [195, -63, 1], [201, -48], [199, -17, 1], [150, -17], [100, -6], [20, -6]]);
+        s += PW(up, fill, st, 1.2) + ov(ctx, up, 'shoe');
+        s += PL('M14 -31 Q50 -44 97 -56', dt, 1.1) + PL('M15 -28 Q51 -41 97 -53', shade(col.hex, 0.25), 0.7, 'stroke-dasharray="1.4 1.4"');
+        const strap = 'M92 -58 L117 -57 L124 -30 L99 -28 Z';
+        s += PW(strap, fill, st, 0.9) + ov(ctx, strap, 'shoe') + F('M99 -27 L124 -29', 0.25, 1.5);
+        s += `<path d="M100 -52.5 Q106.5 -56 113 -52.5 Q106.5 -49.5 100 -52.5 Z" fill="${shade(col.hex, -0.6)}"/>`;
+        s += PL('M126 -30 Q150 -24 168 -17', dt, 0.8) + PL('M186 -60 Q184 -36 188 -17', dt, 0.8);
+        if (!col.pat) s += shine(44, -39, 16, 3.2, -14) + shine(150, -47, 12, 2.2, -3);
+        break;
+      }
+      case 'chelsea': {
+        s += dressSole(soleC, 20);
+        s += L('M182 -132 L182.5 -149 Q189 -155 195 -149 L194 -132', shade(col.hex, -0.2), 3.2, NS);
+        up = smooth([[3, -9, 1], [0, -20], [6, -33], [30, -46], [60, -57], [84, -68], [98, -88], [104, -110], [108, -132, 1], [186, -135, 1], [191, -112], [195, -82], [201, -48], [199, -20, 1], [150, -20], [100, -6], [20, -6]]);
+        s += PW(up, fill, st, 1.2) + ov(ctx, up, 'shoe');
+        const gore = col.gore || (dark(col.hex) ? '#101012' : shade(col.hex, -0.5));
+        s += PW('M132 -133.5 L168 -134.5 L155.5 -68 L148.5 -68 Z', gore, st, 0.8);
+        let rib = ''; for (let i = 1; i < 6; i++) rib += `M${n1(132 + i * 6)} -133.5 L${n1(148.5 + i * 1.2)} -70 `;
+        s += PL(rib, shade(gore, 0.25), 0.6, 'opacity=".8"');
+        s += PL('M100 -84 Q120 -80 132 -74', dt, 0.8) + PL('M182 -104 Q178 -62 188 -20', dt, 0.8);
+        if (!col.pat) s += shine(44, -43, 16, 3.2, -16) + shine(116, -112, 3, 14, 4);
+        s += PL('M10 -8.5 L147 -21.5', shade(soleC, 0.35), 0.6, 'stroke-dasharray="1.6 1.6" opacity=".7"');
+        break;
+      }
+      case 'dress-sneaker': {
+        const sd = smooth([[6, -12, 1], [1, -8], [4, -2], [14, 0, 1], [195, 0, 1], [200, -3], [201, -12, 1]]);
+        s += PW(sd, soleC, edge(soleC), 1) + PL('M4 -7 L200 -7', shade(soleC, -0.22), 0.7) + PL('M7 -1.6 H195', shade(soleC, -0.18), 1.6);
+        s += PW('M114 -70 Q119 -82 131 -80 L128 -68 Z', shade(col.hex, -0.08), st, 0.8);
+        up = smooth([[6, -12, 1], [0, -21], [8, -34], [36, -45], [72, -55], [100, -64], [116, -71, 1], [150, -66], [176, -65], [192, -70, 1], [200, -55], [201, -12, 1]]);
+        s += PW(up, fill, st, 1.2) + ov(ctx, up, 'shoe', 0.8);
+        s += PL('M35 -45 Q24 -30 26 -12', dt, 0.9);
+        s += PL('M97 -56 Q110 -36 122 -12', dt, 0.8);
+        const hc = 'M168 -12 Q166 -42 176 -63 L192 -69 L200 -55 L201 -12 Z';
+        s += PW(hc, fill, st, 0.8) + ov(ctx, hc, 'shoe');
+        s += PL('M95 -62 L123 -73', dt, 1) + eyelets(98, -63, 120, -71.5, 6, eye, col.lace || (dark(col.hex) ? '#e8e2d4' : shade(col.hex, -0.4)));
+        for (let i = 0; i < 6; i++) s += C(30 + i * 5, -31 - i * 1.8, 0.6, dt, 'none', 0, 'opacity=".7"');
+        break;
+      }
+      case 'leather-sneaker': {
+        const sd = smooth([[8, -22, 1], [1, -14], [3, -3], [14, 0, 1], [194, 0, 1], [200, -4], [201, -22, 1]]);
+        s += PW(sd, soleC, edge(soleC), 1) + PL('M5 -13 L199 -13', shade(soleC, -0.38), 0.7, 'stroke-dasharray="1.6 1.4"') + PL('M6 -3 H196', shade(soleC, -0.15), 1.4);
+        s += PW('M114 -77 Q118 -90 131 -89 L129 -75 Z', shade(col.hex, -0.06), st, 0.8);
+        up = smooth([[8, -22, 1], [1, -31], [10, -44], [40, -54], [76, -63], [102, -71], [116, -78, 1], [152, -72], [178, -71], [192, -76, 1], [200, -60], [201, -22, 1]]);
+        s += PW(up, fill, st, 1.2) + ov(ctx, up, 'shoe', 0.7);
+        s += PL('M39 -54 Q27 -37 29 -22', dt, 0.9) + PL('M42 -53.5 Q30.5 -37 32 -22', shade(col.hex, -0.3), 0.6, 'stroke-dasharray="1.3 1.3"');
+        s += PL('M166 -22 Q164 -50 176 -70', dt, 0.8);
+        if (col.accent) s += PW('M80 -61 L102 -30 L138 -65 L129 -66 L102.5 -39 L90 -62.5 Z', col.accent, edge(col.accent), 0.8);
+        s += PW('M183 -75 L195 -75.5 L200 -61 L200 -44 L186 -46 Z', col.accent || shade(col.hex, -0.08), st, 0.8);
+        s += PL('M96 -69 L125 -80', dt, 1) + eyelets(99, -69.5, 122, -78.5, 7, eye, col.lace || shade(col.hex, -0.3));
+        break;
+      }
+      case 'western-boot': {
+        const sc = shade(soleC, 0.2), se = edge(soleC);
+        s += PW('M156 -27 H199 L193 0 H165 Z', sc, se, 1);
+        for (let y = 21; y > 3; y -= 6) s += PL(`M${n1(158 + (27 - y) * 0.3)} -${y} H${n1(198.5 - (27 - y) * 0.2)}`, se, 0.6, 'opacity=".55"');
+        s += `<path d="M165.5 -2.6 H193.4 L193 0 H165 Z" fill="#141010"/>`;
+        s += PW(smooth([[2, -9, 1], [-6, -11, 1], [-3, -7], [6, -4], [30, -2], [90, -3], [130, -12], [156, -24, 1], [156, -27, 1], [130, -16], [90, -7], [30, -6]]), soleC, se, 1);
+        s += PW('M141 -139 L139.5 -161 Q146 -165 152 -161 L150.5 -140 Z', shade(col.hex, -0.15), st, 0.9);
+        up = smooth([[2, -9, 1], [-6, -11, 1], [3, -21], [30, -31], [64, -44], [90, -62], [100, -92], [99, -152, 1], [124, -146], [146, -140], [170, -146], [196, -154, 1], [197, -120], [200, -82], [204, -48], [199, -27, 1], [156, -27], [110, -10], [30, -6]]);
+        s += PW(up, fill, st, 1.2) + ov(ctx, up, 'shoe');
+        const sc2 = shade(col.hex, 0.4);
+        s += PL('M95 -74 Q150 -79 203 -66', dt, 0.9);
+        s += PL('M176 -66 Q170 -42 178 -27', dt, 0.8);
+        s += PL('M9 -22 Q24 -31 41 -27 Q30 -20 15 -18', sc2, 0.8);
+        let st2 = '';
+        for (let i = 0; i < 3; i++) st2 += `M${112 + i * 5} ${-142 + i * 2} Q${152 + i * 3} ${-130 + i * 4} ${132 + i * 4} ${-104 + i * 3} Q${122 + i * 4} ${-92} ${152 + i * 6} ${-84} `;
+        s += PL(st2, sc2, 0.7, 'opacity=".9"');
+        s += shine(38, -30, 15, 3, -16) + shine(108, -118, 3, 16, 2);
+        break;
+      }
+      default: break;
+    }
+    return s;
+  }
+  const PROFILE_BOX = { oxford: '-10 -90 222 102', loafer: '-10 -80 222 92', chelsea: '-10 -162 222 174', 'dress-sneaker': '-10 -90 222 102', 'leather-sneaker': '-10 -98 222 110', 'western-boot': '-16 -172 228 184' };
+  function shoe(col, ctx, kind) {
+    const prof = shoeProfile(col, ctx, kind);
+    const ground = 830;
+    const shadow = `<ellipse cx="166" cy="${ground + 7}" rx="34" ry="4" fill="#000" opacity=".1"/>`;
+    return { main: both(shadow + `<g transform="translate(194 ${ground}) skewY(-8) scale(.32 .5) translate(-200 0)">${prof}</g>`), prof };
   }
 
   /* ---------- sweaters and layers ---------- */
-  function standCollar(fill, st, dt, bottomY) {
-    const leaf = [[179, 126, 1], [174, 145], [178, 160], [200, bottomY, 1], [192, 158], [188, 140], [188, 128, 1]];
-    return both(P(smooth(leaf, true, 0.6), fill, st) + L(`M191 132 L193.5 158 L200 ${bottomY}`, dt, 0.8, 'opacity=".7"'));
+  function standCollar(ctx, fill, st, dt, bottomY) {
+    const leaf = smooth([[179, 131, 1], [174, 148], [178, 162], [200, bottomY, 1], [192, 160], [188, 144], [188, 133, 1]], true, 0.6);
+    return both(F(`M176 152 Q182 170 200 ${bottomY + 2}`, 0.2, 2.2) + P(leaf, fill, st) + ov(ctx, leaf, 'vert', 0.8) + L(`M191 136 L193.5 160 L200 ${bottomY}`, dt, 0.8, 'opacity=".7"'));
   }
   function sweater(col, ctx, kind) {
-    const fill = paint(ctx, col), st = edge(col.hex), dt = detail(col.hex);
-    let m = '', top = '';
+    const c2 = col.pat ? col : Object.assign({}, col, { pat: { type: 'knit' } });
+    const fill = paint(ctx, c2), st = edge(col.hex), dt = detail(col.hex);
+    let m = '', top = '', back = '', d;
     if (kind === 'crewneck') {
-      m += P(sym(torsoL(5, 406, [[200, 170, 1], [188, 164], [180, 152], [178, 146]])), fill, st);
+      d = sym(torsoL(5, 406, [[200, 170, 1], [188, 164], [180, 152], [178, 146]]));
+      m += P(d, fill, st) + torsoShade(ctx, d);
       m += P('M175.5 144 Q200 182 224.5 144 L217.5 146.5 Q200 170 182.5 146.5 Z', fill, st, 1.1);
-      m += L('M179 146 Q200 176 221 146', dt, 0.7, 'opacity=".55"');
+      m += L('M179 146 Q200 176 221 146', dt, 0.7, 'opacity=".55"') + F('M184 149 Q200 168 216 149', 0.2, 1.4);
     } else if (kind === 'vneck') {
-      m += P(sym(torsoL(5, 406, [[200, 238, 1], [178, 146, 1]])), fill, st);
+      d = sym(torsoL(5, 406, [[200, 238, 1], [178, 146, 1]]));
+      m += P(d, fill, st) + torsoShade(ctx, d);
       m += P('M175.5 144 L200 241 L224.5 144 L218 146 L200 226 L182 146 Z', fill, st, 1.1);
       m += L('M179 145 L200 233 L221 145', dt, 0.7, 'opacity=".55"');
-    } else if (kind === 'quarter-zip') {
-      m += P(sym(torsoL(5, 406, [[200, 212, 1], [193, 172], [186, 152], [180, 145]])), fill, st);
-      m += L('M200 212 V240', dt, 1.6);
-      m += P('M197.5 238 H202.5 V247 H197.5 Z', shade(col.hex, dark(col.hex) ? 0.35 : -0.35), dt, 0.6);
-      top = standCollar(fill, st, dt, 212);
+    } else {
+      d = sym(torsoL(5, 406, [[200, 212, 1], [193, 172], [186, 152], [180, 145]]));
+      m += P(d, fill, st) + torsoShade(ctx, d);
+      m += L('M200 212 V240', shade(col.hex, dark(col.hex) ? 0.3 : -0.35), 1.8);
+      m += P('M197.5 238 H202.5 V248 H197.5 Z', '#b8b8b8', '#6a6a6a', 0.6);
+      top = standCollar(ctx, fill, st, dt, 212);
+      back = backBand(ctx, fill, st, 178, 126, 150);
     }
-    m += P('M141 394 H259 V406 H141 Z', fill, st, 1);
-    m += ribLines(141, 259, 394, 406, dt);
-    m += both(P(smooth(sleevePts(4.5, 450)), fill, st) + cuffBand(4.5, 450, 10, fill, st));
-    return { main: m, top, collarUnder: kind === 'quarter-zip' };
+    m += both(F('M137 246 Q150 254 162 256', 0.16) + F('M150 376 Q156 386 152 394 M168 379 Q172 388 169 394', 0.16));
+    m += P('M141 394 H259 V406 H141 Z', fill, st, 1) + ribLines(141, 259, 394, 406, dt) + ov(ctx, 'M141 394 H259 V406 H141 Z', 'tor');
+    m += both(sleeve(ctx, fill, st, 4.5, 450) + cuffBand(4.5, 450, 10, fill, st) + ribLines(...bandAt(445, 4.5), 440, 450, dt, 3));
+    return { main: m, top, back, collarUnder: kind === 'quarter-zip' };
   }
   function vest(col, ctx) {
     const fill = paint(ctx, col), st = edge(col.hex), dt = detail(col.hex);
     const left = [[200, 200, 1], [192, 170], [186, 152], [180, 145], [154, 158], [131, 168, 1], [134, 196], [141, 238], [138, 262], [141, 330], [140, 408, 1], [200, 408, 1]];
     const d = sym(left);
-    let m = P(d, fill, st);
+    let m = P(d, fill, st) + torsoShade(ctx, d);
     const cp = clipTo(ctx, d);
-    let q = '';
-    for (let y = 214; y < 408; y += 26) q += `M120 ${y} H280`;
-    m += `<g clip-path="${cp}">${L(q, dt, 1)}</g>`;
-    m += L('M200 200 V408', dt, 1.6);
-    m += both(L('M145 300 L156 336', dt, 1));
-    return { main: m, top: standCollar(fill, st, dt, 200), collarUnder: true };
+    let q = '', h = '';
+    for (let y = 214; y < 408; y += 26) { q += `M120 ${y} Q160 ${y + 3} 200 ${y} Q240 ${y + 3} 280 ${y}`; h += `M120 ${y + 6} Q160 ${y + 9} 200 ${y + 6} Q240 ${y + 9} 280 ${y + 6}`; }
+    m += `<g clip-path="${cp}">${L(q, dt, 1.1)}${L(h, '#fff', 2.5, 'opacity=".1"')}</g>`;
+    m += L('M200 200 V408', shade(col.hex, dark(col.hex) ? 0.3 : -0.35), 1.6);
+    m += both(L('M145 300 L156 336', dt, 1.2) + F('M146 302 L157 338', 0.15, 2));
+    return { main: m, top: standCollar(ctx, fill, st, dt, 200), back: backBand(ctx, fill, st, 178, 126, 150), collarUnder: true };
   }
 
   /* ---------- tailoring ---------- */
   function jacket(col, ctx, kind) {
     const fill = paint(ctx, col), st = edge(col.hex), dt = detail(col.hex);
-    const btn = kind === 'blazer' && col.brass ? '#b59a5b' : shade(col.hex, dark(col.hex) ? 0.18 : -0.45);
-    const front = [[183, 140, 1], [152, 157], [112, 171, 1], [120, 200], [130, 232], [131, 262], [139, 338], [134, 420], [133, 482, 1], [182, 486, 1], [193, 468], [197, 420], [200.5, 338, 1]];
-    let half = P(smooth(front), fill, st);
-    // lapel and collar
-    const lapel = [[182, 139, 1], [200.5, 336, 1], [186, 294], [169, 238], [158, 198], [150, 186, 1], [163, 183, 1], [170, 172, 1], [178, 152]];
-    half += P(smooth(lapel, true, 0.8), fill, st, 1.2);
-    half += L('M183 141 L200 334', shade(col.hex, dark(col.hex) ? 0.08 : -0.08), 2.2, 'opacity=".55"');
+    const btn = shade(col.hex, dark(col.hex) ? 0.15 : -0.5);
+    const front = smooth([[183, 140, 1], [152, 157], [112, 171, 1], [120, 200], [130, 232], [131, 262], [139, 338], [134, 420], [133, 482, 1], [182, 486, 1], [193, 468], [197, 420], [200.5, 338, 1]]);
+    let half = P(front, fill, st) + ov(ctx, front, 'tor') + ov(ctx, front, 'vert', 0.6);
+    half += F('M162 268 Q166 330 161 414', 0.12) + F('M136 240 Q150 250 158 262', 0.14);
+    half += F('M199 340 Q190 330 180 326 M199 337 Q192 346 184 354', 0.18);
+    const lapel = smooth([[182, 139, 1], [200.5, 336, 1], [186, 294], [169, 238], [158, 198], [150, 186, 1], [163, 183, 1], [170, 172, 1], [178, 152]], true, 0.8);
+    half += F('M151 189 Q158 204 170 242 Q182 284 196 330', 0.28, 2.4);
+    half += P(lapel, fill, st, 1.2) + ov(ctx, lapel, 'vert', 0.9) + HL('M158 200 Q168 240 186 296', 0.16, 1.4);
+    half += L('M183 141 L200 334', shade(col.hex, dark(col.hex) ? 0.08 : -0.1), 2.2, 'opacity=".55"');
     if (kind === 'suit') {
-      half += P('M145 424 L180 428 L180 438 L145 434 Z', fill, dt, 1);
+      half += P('M145 424 L180 428 L180 438 L145 434 Z', fill, dt, 1) + F('M146 436 L180 440', 0.2, 1.4);
     } else {
-      half += P('M144 418 H181 V452 Q162.5 457 144 452 Z', fill, dt, 1);
-      half += L('M144 424 H181', dt, 0.7, 'opacity=".6"');
+      half += P('M144 418 H181 V452 Q162.5 457 144 452 Z', fill, dt, 1) + F('M145 454 Q162.5 459 180 454', 0.18, 1.4);
+      half += P('M143.5 418 H181.5 V427 H143.5 Z', fill, dt, 0.9);
     }
     let m = both(half);
-    // breast pocket on the wearer's left
     m += kind === 'suit' ? P('M213 262 L237 257 L237 263 L213 268 Z', fill, dt, 1) : P('M212 252 H237 V274 Q224.5 277 212 274 Z', fill, dt, 1);
-    m += C(201, 338, 3.4, btn, edge(btn), 0.8);
-    m += both(P(smooth(sleevePts(8, 444, { sx: 120, sy: 174.2 })), fill, st) + [428, 434, 440].map(y => { const [a] = bandAt(y, 8); return C(n1(a + 6), y, 1.7, btn, edge(btn), 0.6); }).join(''));
-    return { main: m };
+    m += C(201, 338, 3.4, btn, edge(btn), 0.8) + C(200.4, 337.3, 1, '#fff', 'none', 0, 'opacity=".3"');
+    m += both(sleeve(ctx, fill, st, 8, 444, { sx: 120, sy: 174.2 }) + [424, 430, 436, 442].map(y => { const [a] = bandAt(y, 8); return C(a + 6, y, 1.6, btn, edge(btn), 0.6); }).join(''));
+    return { main: m, back: backBand(ctx, fill, st, 171, 132, 156) };
   }
 
   /* ---------- outerwear (worn open) ---------- */
   const COATS = {
     topcoat: { hem: 612, e: 13, lapel: 'notch' },
     'car-coat': { hem: 532, e: 12, lapel: 'small' },
-    quilted: { hem: 470, e: 11, collar: 'cord', pat: 'quilt', pockets: 'patch' },
-    waxed: { hem: 486, e: 12, collar: 'cord', pat: 'wax', pockets: 'bellows' },
+    quilted: { hem: 470, e: 11, collar: 'cord', pat: 'quilt', pockets: 'patch', lining: 'tartan' },
+    waxed: { hem: 486, e: 12, collar: 'cord', pat: 'wax', pockets: 'bellows', lining: 'tartan' },
     trench: { hem: 630, e: 13, lapel: 'wide', belt: true },
     puffer: { hem: 452, e: 16, collar: 'stand', baffles: true }
   };
+  const CORD = { hex: '#6a4a2f', pat: { type: 'cord' } };
   function coat(col, ctx, kind) {
     const S = COATS[kind];
     const c2 = S.pat && !col.pat ? Object.assign({}, col, { pat: { type: S.pat } }) : col;
     const fill = paint(ctx, c2), st = edge(col.hex), dt = detail(col.hex);
     const e = S.e, hem = S.hem, fx = S.baffles ? 186 : 183;
-    const front = [[189, 138, 1], [152, 154], [118 - e + 4, 168, 1], [122 - e * 0.5, 200], [131 - e * 0.4, 232], [139 - e, 262], [147 - e, 340], [142 - e - (hem - 420) * 0.03, hem, 1], [fx, hem, 1], [fx, 300], [187, 200]];
-    const fd = smooth(front);
-    let half = P(fd, fill, st);
+    const fd = smooth([[189, 138, 1], [152, 154], [118 - e + 4, 168, 1], [122 - e * 0.5, 200], [131 - e * 0.4, 232], [139 - e, 262], [147 - e, 340], [142 - e - (hem - 420) * 0.03, hem, 1], [fx, hem, 1], [fx, 300], [187, 200]]);
+    let half = P(`M${fx} 300 L${fx + 3} 302 L${fx + 3} ${hem} L${fx} ${hem} Z`, S.lining ? paint(ctx, { hex: '#2c4a38', pat: { type: 'tartan' } }) : shade(col.hex, -0.3), st, 0.6);
+    half += P(fd, fill, st) + ov(ctx, fd, 'tor') + ov(ctx, fd, 'vert', 0.7);
+    half += F(`M150 ${hem - 4} Q156 ${hem - 60} 152 ${hem - 120}`, 0.1, 1.4) + F('M132 240 Q146 252 156 262', 0.14);
     if (S.baffles) {
       const cp = clipTo(ctx, fd);
-      let q = ''; for (let y = 196; y < hem; y += 26) q += `M90 ${y} Q140 ${y + 4} 200 ${y}`;
-      half += `<g clip-path="${cp}">${L(q, dt, 1.1)}</g>`;
+      let q = '', h = '';
+      for (let y = 196; y < hem; y += 26) { q += `M90 ${y} Q140 ${y + 4} 200 ${y}`; h += `M90 ${y + 8} Q140 ${y + 12} 200 ${y + 8}`; }
+      half += `<g clip-path="${cp}">${L(q, dt, 1.2)}${L(h, '#fff', 4, 'opacity=".09"')}</g>`;
     }
     if (S.lapel) {
       const big = S.lapel === 'wide' ? 1.25 : S.lapel === 'small' ? 0.7 : 1;
       const px = 183 - 33 * big, py = 200;
-      const lapel = [[188, 138, 1], [fx, 330 - (1 - big) * 120, 1], [fx - 12 * big, 262], [fx - 24 * big, 216], [px, py, 1], [px + 13, py - 4, 1], [172, 186, 1], [180, 160]];
-      half += P(smooth(lapel, true, 0.8), fill, st, 1.2);
+      const lp = smooth([[188, 138, 1], [fx, 330 - (1 - big) * 120, 1], [fx - 12 * big, 262], [fx - 24 * big, 216], [px, py, 1], [px + 13, py - 4, 1], [172, 186, 1], [180, 160]], true, 0.8);
+      half += F(`M${px + 1} ${py + 3} Q${fx - 20 * big} 240 ${fx - 2} ${330 - (1 - big) * 120}`, 0.25, 2.4);
+      half += P(lp, fill, st, 1.2) + ov(ctx, lp, 'vert', 0.9);
     }
     if (S.collar === 'cord') {
-      const cord = { hex: '#6a4a2f', pat: { type: 'cord' } };
-      half += P(smooth([[186, 128, 1], [168, 140], [150, 166, 1], [176, 184, 1], [187, 160], [189, 140, 1]], true, 0.7), paint(ctx, cord), edge(cord.hex), 1.1);
+      const cd = smooth([[186, 134, 1], [168, 145], [150, 168, 1], [176, 186, 1], [187, 162], [189, 145, 1]], true, 0.7);
+      half += F('M152 169 L177 187', 0.25, 2.2) + P(cd, paint(ctx, CORD), edge(CORD.hex), 1.1) + ov(ctx, cd, 'vert', 0.8);
     }
     if (S.collar === 'stand') {
-      half += P(smooth([[180, 118, 1], [172, 136], [174, 160], [fx, 176, 1], [fx, 130], [188, 120, 1]], true, 0.7), fill, st, 1.2);
+      const cd = smooth([[180, 124, 1], [172, 140], [174, 162], [fx, 178, 1], [fx, 134], [188, 126, 1]], true, 0.7);
+      half += P(cd, fill, st, 1.2) + ov(ctx, cd, 'tor', 0.8);
     }
-    if (S.pockets === 'patch') half += P('M142 412 H176 V448 H142 Z', fill, dt, 1) + P('M141 408 H177 V420 H141 Z', fill, dt, 1);
-    if (S.pockets === 'bellows') half += P('M138 404 H178 V452 H138 Z', fill, dt, 1) + P('M137 398 H179 V414 Q158 418 137 414 Z', fill, dt, 1) + C(158, 410, 1.8, '#8a7b5f', '#5a4e3a');
-    if (kind === 'topcoat' || kind === 'car-coat') half += P(`M139 ${hem - 150} L174 ${hem - 147} L174 ${hem - 138} L139 ${hem - 141} Z`, fill, dt, 1);
+    if (S.pockets === 'patch') half += P('M142 412 H176 V448 H142 Z', fill, dt, 1) + P('M141 408 H177 V420 H141 Z', fill, dt, 1) + F('M142 421 H176', 0.2, 1.4);
+    if (S.pockets === 'bellows') half += P('M138 404 H178 V452 H138 Z', fill, dt, 1) + P('M137 398 H179 V414 Q158 418 137 414 Z', fill, dt, 1) + F('M138 416 Q158 420 178 416', 0.22, 1.6) + C(158, 410, 1.8, '#8a7b5f', '#5a4e3a');
+    if (S.pat === 'wax') half += HL('M150 200 Q156 260 150 330 M164 214 Q168 280 163 360', 0.14, 3);
+    if (kind === 'topcoat' || kind === 'car-coat') half += P(`M139 ${hem - 150} L174 ${hem - 147} L174 ${hem - 138} L139 ${hem - 141} Z`, fill, dt, 1) + F(`M140 ${hem - 138} L174 ${hem - 135}`, 0.2, 1.4);
     if (kind === 'trench') {
-      half += P('M128 352 H186 V366 H128 Z', fill, st, 1);
+      half += P('M128 352 H186 V366 H128 Z', fill, st, 1) + F('M129 368 H185', 0.2, 1.6);
       half += P('M175 366 H184 V420 L179.5 426 L175 420 Z', fill, st, 1);
       half += P('M150 158 L122 168 L124 175 L152 165 Z', fill, st, 0.9) + C(146, 162.5, 1.6, shade(col.hex, -0.4), dt);
-      half += C(170, 250, 2.4, shade(col.hex, -0.4), dt) + C(170, 300, 2.4, shade(col.hex, -0.4), dt) + C(170, 420, 2.4, shade(col.hex, -0.4), dt);
+      half += [250, 300, 420].map(y => C(170, y, 2.4, shade(col.hex, -0.4), dt)).join('');
     }
     if (S.collar === 'cord' || kind === 'car-coat') {
       for (let y = 230; y < hem - 10; y += 46) half += C(fx - 4, y, 1.7, kind === 'car-coat' ? shade(col.hex, -0.45) : '#8a7b5f', dt, 0.6);
     }
     if (S.baffles) half += L(`M${fx - 2} 176 V${hem}`, dt, 1.2);
     let m = both(half);
-    // sleeves
-    const sp = smooth(sleevePts(e, 456, { sx: 118 - e + 4 + e, sy: 168 + e * 0.4, k: 0.15 }));
-    let sl = P(sp, fill, st);
+    const sp = smooth(sleevePts(e, 456, { sx: 122, sy: 168 + e * 0.4, k: 0.15 }));
+    let sl = P(sp, fill, st) + ov(ctx, sp, 'cyl');
+    sl += F('M118 330 Q126 336 132 333 M117 344 Q126 350 134 345', 0.2) + F('M96 400 Q102 404 108 402', 0.14);
     if (S.baffles) {
       const cp = clipTo(ctx, sp);
       let q = ''; for (let y = 210; y < 456; y += 26) q += `M60 ${y} Q100 ${y + 4} 150 ${y}`;
       sl += `<g clip-path="${cp}">${L(q, dt, 1.1)}</g>`;
     }
-    if (kind === 'quilted' || kind === 'waxed') sl += cuffBand(e, 456, 9, paint(ctx, { hex: '#6a4a2f', pat: { type: 'cord' } }), edge('#6a4a2f'), 0.15);
+    if (S.collar === 'cord') sl += cuffBand(e, 456, 9, paint(ctx, CORD), edge(CORD.hex), 0.15);
     if (kind === 'puffer') sl += cuffBand(e, 456, 7, col.hex, st, 0.15);
     if (kind === 'trench') sl += cuffBand(e, 430, 8, fill, st, 0.15);
     m += both(sl);
-    return { main: m };
+    let back;
+    if (S.collar === 'cord') back = backBand(ctx, paint(ctx, CORD), edge(CORD.hex), 170, 124, 152);
+    else if (S.collar === 'stand') back = backBand(ctx, fill, st, 174, 116, 152);
+    else back = backBand(ctx, fill, st, 168, 130, 158);
+    return { main: m, back, lining: S.lining };
   }
 
   /* ---------- registry ---------- */
@@ -468,8 +632,6 @@
     trench: (c, x) => coat(c, x, 'trench'),
     puffer: (c, x) => coat(c, x, 'puffer')
   };
-
-  // Colour resolution: garment-level pattern (e.g. corduroy wale) is applied to plain colours.
   function resolveCol(g, col) {
     if (g.pat && !col.pat) col = Object.assign({}, col, { pat: { type: g.pat } });
     if (g.sole && !col.sole) col = Object.assign({}, col, { sole: g.sole });
@@ -478,33 +640,41 @@
 
   /* outfit: { slot: { g: garmentDef, col: colourDef } } */
   function avatar(outfit, opts = {}) {
-    const ctx = makeCtx(), parts = {};
+    const ctx = makeCtx(false), parts = {};
     for (const slot of Object.keys(outfit)) {
       const it = outfit[slot];
       if (it && DRAW[it.g.art || it.g.id]) parts[slot] = DRAW[it.g.art || it.g.id](resolveCol(it.g, it.col), ctx);
     }
-    const p = s => (parts[s] && parts[s].main) || '';
-    const shirtTop = (parts.shirt && parts.shirt.top) || '';
+    const p = (s, k = 'main') => (parts[s] && parts[s][k]) || '';
     const under = parts.layer && parts.layer.collarUnder;
     const body = [
-      bodyBase(), p('shirt'), p('shoes'), p('pants'), p('belt'),
-      under ? shirtTop : '', p('layer'), under ? '' : shirtTop, (parts.layer && parts.layer.top) || '',
-      p('jacket'), p('coat'), hands()
+      p('coat', 'back'), p('jacket', 'back'), p('layer', 'back'), p('shirt', 'back'),
+      bodyBase(ctx), p('shirt'), p('shoes'), p('pants'), p('belt'),
+      under ? p('shirt', 'top') : '', p('layer'), under ? '' : p('shirt', 'top'), p('layer', 'top'),
+      p('jacket'), p('coat'), hands(ctx)
     ].join('');
-    const vb = opts.viewBox || '0 22 400 814';
+    const vb = opts.viewBox || '0 24 400 828';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" role="img" aria-label="Avatar wearing the current outfit"><defs>${ctx.defs.join('')}</defs>${body}</svg>`;
   }
 
-  const CROP = {
-    shoes: '138 779 124 54', pants: '112 372 176 422', shirt: '86 118 228 300', layer: '86 118 228 300',
-    jacket: '78 118 244 376', belt: '138 366 124 40'
-  };
+  const CROP = { pants: '112 372 176 432', shirt: '84 112 232 334', layer: '84 112 232 300', jacket: '76 116 248 376', belt: '138 366 124 40' };
   function thumb(g, col) {
-    const ctx = makeCtx();
-    const r = DRAW[g.art || g.id](resolveCol(g, col), ctx);
-    let vb = CROP[g.cat];
-    if (g.cat === 'coat') { const hem = COATS[g.id].hem; vb = `70 112 260 ${hem - 100}`; }
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs>${ctx.defs.join('')}</defs>${r.main}${r.top || ''}</svg>`;
+    const ctx = makeCtx(true);
+    const c = resolveCol(g, col);
+    if (g.cat === 'shoes') {
+      const prof = shoeProfile(c, ctx, g.art || g.id);
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${PROFILE_BOX[g.id]}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs>${ctx.defs.join('')}</defs><ellipse cx="100" cy="1" rx="104" ry="4" fill="#000" opacity=".08"/>${prof}</svg>`;
+    }
+    const r = DRAW[g.art || g.id](c, ctx);
+    let vb = CROP[g.cat], lining = '';
+    if (['shirt', 'layer', 'jacket', 'coat'].includes(g.cat)) {
+      const open = g.cat === 'coat' ? COATS[g.id].hem : g.cat === 'jacket' ? 482 : 300;
+      const lf = r.lining ? paint(ctx, { hex: '#2c4a38', pat: { type: 'tartan' } }) : shade(col.hex, -0.5);
+      lining = `<path d="${sym([[200, 118], [180, 122], [172, 150], [178, open, 1], [200, open, 1]])}" fill="${lf}"/>`;
+      lining += `<path d="M176 150 Q200 166 224 150 L224 160 Q200 176 176 160 Z" fill="#000" opacity=".18"/>`;
+    }
+    if (g.cat === 'coat') vb = `68 104 264 ${COATS[g.id].hem - 92}`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs>${ctx.defs.join('')}</defs>${r.back || ''}${lining}${r.main}${r.top || ''}</svg>`;
   }
   function swatch(col) {
     const ctx = makeCtx();
