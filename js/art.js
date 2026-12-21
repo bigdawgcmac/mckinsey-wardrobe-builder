@@ -6,7 +6,7 @@
 (function (global) {
   'use strict';
 
-  const SKIN = '#f0c6a4', SKIN_SH = '#d99f7e', SKIN_LINE = '#b07656', SKIN_DK = '#9a5a3a';
+  const SKIN = '#f3c9a6', SKIN_SH = '#dfa17d', SKIN_LINE = '#a5643f', SKIN_DK = '#9a5a3a';
   const HAIR_D = '#3a2414', HAIR_L = '#8f6643';
   const SOCK = '#272b35';
   const MIRROR = 'matrix(-1 0 0 1 400 0)';
@@ -55,7 +55,7 @@
   const mirror = pts => pts.map(p => [400 - p[0], p[1], p[2]]);
   function sym(left, t) { return smooth(left.concat(mirror(left.slice(1, -1)).reverse()), true, t); }
   const both = s => s + `<g transform="${MIRROR}">${s}</g>`;
-  const P = (d, fill, stroke, w = 1.3, extra = '') =>
+  const P = (d, fill, stroke, w = 1.9, extra = '') =>
     `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`;
   const L = (d, stroke, w = 1, extra = '') =>
     `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
@@ -118,7 +118,7 @@
 
   /* ---------- body geometry ---------- */
   // Arm profile (left arm): [y, centre x, half width]
-  const ARM = [[178, 121, 13], [205, 119, 17.5], [260, 119, 15.5], [300, 118, 14], [340, 117, 13.5], [380, 116, 13], [420, 115.5, 12.5], [458, 115.5, 11]];
+  const ARM = [[178, 121, 13], [205, 119, 17.5], [260, 117, 15.5], [300, 114.5, 14.2], [340, 112, 13.8], [380, 110, 13.2], [420, 108.5, 12.6], [458, 108, 11.4]];
   function armAt(y) {
     for (let i = 0; i < ARM.length - 1; i++) {
       const a = ARM[i], b = ARM[i + 1];
@@ -176,68 +176,74 @@
 
   /* ---------- the person ---------- */
   function bodyBase(ctx) {
-    const g = G(ctx), out = [];
+    const out = [];
     // arms
     const armOuter = ARM.slice(1).map(([y, c, w]) => [c - w, y]);
     const armInner = ARM.slice(1).reverse().map(([y, c, w]) => [c + w, y]);
     const ad = smooth([[124, 172]].concat(armOuter, armInner, [[140, 200]]));
-    out.push(both(P(ad, SKIN, SKIN_LINE, 1.1) + ov(ctx, ad, 'skin')));
+    out.push(both(P(ad, SKIN, SKIN_LINE, 1.8) + ov(ctx, ad, 'skin')));
     // torso skin (seen through open collars)
-    out.push(P(sym([[200, 150], [183, 148], [152, 162], [118, 175, 1], [126, 205], [137, 236], [139, 262], [147, 330], [146, 410, 1], [200, 410, 1]]), SKIN, SKIN_LINE, 1.1));
-    out.push(L('M186 176 Q200 184 214 176', SKIN_SH, 1.2, 'opacity=".6"'));
-    // socks
-    out.push(both(P('M161 788 H193 L192.5 820 H162 Z', SOCK, shade(SOCK, 0.25), 0.8)));
-    // neck
-    const nd = 'M182 100 L182 154 Q200 164 218 154 L218 100 Z';
-    out.push(P(nd, SKIN, SKIN_LINE, 1.1) + ov(ctx, nd, 'skin'));
-    out.push(`<path d="M182 108 Q200 146 218 108 L218 100 L182 100 Z" fill="${SKIN_DK}" opacity=".24"/>`);
-    out.push(L('M198 141 Q200 145 202 141', SKIN_SH, 1.1, 'opacity=".7"'));
-    out.push(both(L('M186 128 Q191 142 196 153', SKIN_SH, 1, 'opacity=".35"')));
-    // ears (behind the face edge)
-    out.push(both(P('M166 84 Q157 80 155.5 91 Q155 102 159.5 107.5 Q163 111 167 109', SKIN, SKIN_LINE, 1.1)
-      + L('M162 88 Q158.5 94 160.5 101 Q162.5 103.5 164 100.5', SKIN_LINE, 0.9, 'opacity=".55"')));
+    out.push(P(sym([[200, 150], [183, 148], [152, 162], [118, 175, 1], [126, 205], [137, 236], [139, 262], [147, 330], [146, 410, 1], [200, 410, 1]]), SKIN, SKIN_LINE, 1.6));
+    out.push(L('M186 178 Q200 186 214 178', SKIN_SH, 1.4, 'opacity=".6"'));
+    // neck: short and sturdy, shadow under the chin
+    const nd = 'M178 118 L178 158 Q200 170 222 158 L222 118 Z';
+    out.push(P(nd, SKIN, SKIN_LINE, 1.8) + ov(ctx, nd, 'skin'));
+    out.push(`<path d="M178 136 Q200 166 222 136 L222 154 Q200 170 178 154 Z" fill="${SKIN_DK}" opacity=".22"/>`);
+    return out.join('');
+  }
+  function socks() {
+    return both(P('M161 780 H193 L192.5 822 H162 Z', SOCK, shade(SOCK, 0.25), 1));
+  }
+  // Big friendly cartoon head: drawn last so the chin sits over the collar
+  function head(ctx) {
+    const g = G(ctx), out = [];
+    // ears
+    out.push(both(P('M150 90 Q136.5 84 135 100 Q134.5 116 149.5 122', SKIN, SKIN_LINE, 2)
+      + L('M146 94.5 Q139.5 100 141.5 109.5 Q143.5 113 146.5 110', SKIN_LINE, 1.3, 'opacity=".6"')));
     // face
-    const fd = sym([[200, 41], [184, 43], [171, 52], [164, 71], [164, 91], [167, 107], [173, 120], [183, 130], [193, 135], [200, 136]]);
-    out.push(P(fd, SKIN, SKIN_LINE, 1.2) + ov(ctx, fd, 'face'));
-    out.push(both(`<ellipse cx="176" cy="104" rx="7" ry="5" fill="#e59a84" opacity=".16"/>`));
-    out.push(`<ellipse cx="200" cy="129.5" rx="7" ry="2.6" fill="${SKIN_DK}" opacity=".12"/>`);
-    out.push(both(`<path d="M166 98 Q169 121 186 132 Q175 120 171.5 100 Z" fill="${SKIN_DK}" opacity=".14"/>`));
-    // hair: short, brown, side part on his right
-    out.push(P('M164 96 C161 82 161 68 165 58 C170 44 184 33 202 32 C220 31 234 39 239 54 C242 64 241 80 237 96 L234 96 C233.5 86 232 78 229 72 C224 64 215 60 205 60.5 C195 61 186 63 179 65 C173 68 169 74 168 81 C167 87 167 92 167 96 Z', g.hair, HAIR_D, 1.1));
-    out.push(both(`<path d="M164.5 96 L167.5 96 L167.6 103 L165.2 103 Z" fill="${HAIR_D}" opacity=".55"/>`));
-    out.push(L('M181 41 Q178 52 175.5 63', HAIR_D, 1.4));
-    out.push(L('M185 39 Q209 33 233 47 M183 47 Q207 41 235 57 M182 55 Q206 49 236 66', HAIR_L, 1.2, 'opacity=".75"'));
-    out.push(L('M188 43 Q210 39 228 49 M186 51 Q212 46 232 58', '#a87c55', 0.7, 'opacity=".6"'));
-    out.push(L('M178 40 Q170 50 166 66 M176 50 Q169 60 166.5 76', HAIR_D, 1, 'opacity=".7"'));
+    const fd = sym([[200, 37], [176, 40], [158, 51], [149, 69], [147, 91], [148, 109], [153, 124], [163, 136], [180, 145.5], [200, 149]]);
+    out.push(P(fd, SKIN, SKIN_LINE, 2.1) + ov(ctx, fd, 'face', 0.75));
+    out.push(`<path d="M153 82 Q160 71 180 67 Q200 64 222 67 Q240 71 247 82 Q240 77 222 73.5 Q200 70.5 180 73.5 Q161 77 153 86 Z" fill="${SKIN_SH}" opacity=".5"/>`);
+    out.push(both(`<ellipse cx="165" cy="119" rx="9.5" ry="5.5" fill="#f2937f" opacity=".26"/>`));
+    // hair: short sides, volume on top swept to his left, side part
+    out.push(P('M148 108 C142 92 141 74 146 60 C151 44 164 31 182 24 C199 17 220 17 236 24 C250 30 259 44 259 61 C259 76 257 92 252 108 L247.5 108 C247.5 98 246.5 90 243.5 84 C240.5 78.5 235.5 74.5 230 71.5 C226 75 220 77 213 77 C216 73 217 70 216.5 66.5 C208 69.5 199 70.5 189.5 68.5 C192 66 193 63.5 192.5 60.5 C182 64 172 69 165 76 C160 81 157 88 156 95 C155 99 154.5 104 154 108 Z', g.hair, HAIR_D, 2));
+    out.push(`<path d="M176 37 C193 27 215 25 235 31 C216 30.5 196 34 182 42 Z" fill="${HAIR_L}" opacity=".75"/>`);
+    out.push(`<path d="M199 48 C214 42.5 233 43.5 247 52 C232 49 216 50 203 55 Z" fill="${HAIR_L}" opacity=".55"/>`);
+    out.push(L('M179 31 Q172 43 167 56', HAIR_D, 1.4, 'opacity=".7"'));
+    out.push(L('M195 40 Q220 33.5 245 44 M189 53 Q214 46 249 58 M172 60 Q180 52 192 48', HAIR_D, 1.3, 'opacity=".45"'));
+    out.push(both(`<path d="M148.5 106 L154.3 106 L154.8 116 L150.2 115 Z" fill="${HAIR_D}" opacity=".8"/>`));
     // brows
-    out.push(both(`<path d="M174 79 Q182 73.5 193 76.2 L193 78.8 Q183 76.8 175.5 81 Z" fill="${HAIR_D}"/>`));
-    // eyes
-    out.push(both(
-      `<path d="M178.5 89 Q185 84.6 191.5 88.6 Q185 92.8 178.5 89 Z" fill="#f8f3ee"/>`
-      + C(185.4, 88.8, 2.75, '#6b5137', 'none', 0) + C(185.4, 88.8, 1.25, '#17110c', 'none', 0) + C(186.3, 87.8, 0.6, '#fff', 'none', 0)
-      + L('M178 88.9 Q185 83.6 192 88.4', '#3a271b', 1.5)
-      + L('M179.5 85.4 Q185.5 81.6 191 84.8', SKIN_LINE, 0.8, 'opacity=".55"')
-      + L('M180 90.6 Q185.5 92.8 190.5 90.2', SKIN_SH, 0.8, 'opacity=".8"')));
+    out.push(both(`<path d="M159.5 84 Q170 72 188.5 76.5 Q190.8 79.2 188.8 81.2 Q172 77.8 162 87.2 Q158.6 86.6 159.5 84 Z" fill="${HAIR_D}"/>`));
+    // eyes: large almond whites, big irises, bold lash line, catch-lights
+    const eyeD = 'M162 99.5 Q174 86 189 97.5 Q177 110 162 99.5 Z';
+    const cp = clipTo(ctx, eyeD);
+    out.push(both(P(eyeD, '#fff', '#fff', 0.1)
+      + `<g clip-path="${cp}">${C(176, 98.4, 6.6, '#7b5330', '#4a2f1c', 1)}${C(176, 98.4, 3.2, '#1b120c', 'none', 0)}<path d="M160 90 Q175 86 190 90 L190 93 Q175 90 160 94 Z" fill="#000" opacity=".08"/></g>`
+      + C(178.8, 95.8, 1.9, '#fff', 'none', 0) + C(173.4, 101, 0.9, '#fff', 'none', 0, 'opacity=".85"')
+      + L('M160.5 99 Q174 84.6 190 96.6', '#24160d', 2.8) + L('M189.5 96.6 L193 94.6', '#24160d', 2)
+      + L('M165 103 Q176 107.5 186.5 102', SKIN_LINE, 1.1, 'opacity=".5"')
+      + L('M164 88.5 Q175 81.5 187 86', SKIN_SH, 1.1, 'opacity=".5"')));
     // nose
-    out.push(L('M196.4 89 Q195.4 100 193.8 108', SKIN_SH, 1.4, 'opacity=".55"'));
-    out.push(L('M193 109.5 Q191.3 113.5 195 114.6 M207 109.5 Q208.7 113.5 205 114.6', SKIN_LINE, 1.1));
-    out.push(L('M196.6 115 Q200 116.6 203.4 115', SKIN_LINE, 1));
-    out.push(`<ellipse cx="200" cy="117.2" rx="5" ry="1.3" fill="${SKIN_DK}" opacity=".2"/>`);
-    // mouth
-    out.push(`<path d="M191 122 Q195.5 120.1 200 121 Q204.5 120.1 209 122 Q200 123.6 191 122 Z" fill="#c07a68"/>`);
-    out.push(`<path d="M193 123.2 Q200 128 207 123.2 Q200 124.4 193 123.2 Z" fill="#d38f80"/>`);
-    out.push(L('M190.5 122.2 Q200 124.2 209.5 122.2', '#8c4c40', 1));
-    out.push(L('M195 129.5 Q200 131 205 129.5', SKIN_SH, 1, 'opacity=".7"'));
+    out.push(L('M205 101 Q207.8 111 208.2 117', SKIN_SH, 1.8, 'opacity=".8"'));
+    out.push(L('M192 118.5 Q195.5 124.5 200 124.5 Q204.5 124.5 208 118.5', SKIN_LINE, 1.8));
+    out.push(`<ellipse cx="200" cy="121.5" rx="6.5" ry="2.2" fill="${SKIN_DK}" opacity=".14"/>`);
+    // smile with teeth
+    const md = 'M186 130 Q200 128 214 130 Q211.5 141.5 200 142 Q188.5 141.5 186 130 Z';
+    const cpm = clipTo(ctx, md);
+    out.push(P(md, '#6e2622', '#5a2520', 1.5));
+    out.push(`<g clip-path="${cpm}"><path d="M182 128 Q200 126 218 128 L218 134.5 Q200 137 182 134.5 Z" fill="#fff"/><ellipse cx="200" cy="143" rx="8.5" ry="3.8" fill="#c4545a"/></g>`);
+    out.push(L('M183 128.6 Q185.5 130 186.5 132.4 M217 128.6 Q214.5 130 213.5 132.4', SKIN_LINE, 1.4));
+    out.push(L('M192 146.6 Q200 148.6 208 146.6', SKIN_SH, 1.2, 'opacity=".55"'));
     return out.join('');
   }
   function hands(ctx) {
-    const hd = 'M104 455 C102 465 101 474 102 484 C103 492 104 498 107 503 C109 507 113 509 117 508 C121 507 124 503 125.5 497 C127 490 128.5 480 128 470 C127.5 464 127 459 127 455 Z';
-    const th = 'M119.5 463 C124.5 468 126.5 477 124.8 486 C124 489.5 120.8 489.5 120.2 486.5 C119.6 478 118.6 470 119.5 463 Z';
-    const h = P(hd, SKIN, SKIN_LINE, 1.1) + ov(ctx, hd, 'skin')
-      + L('M108 488 Q110 497 110 504 M113 489 Q115 498 114.5 507.5 M118 489 Q120 497 119.5 507', SKIN_LINE, 0.8, 'opacity=".5"')
-      + L('M105 484 Q113 487 122 485', SKIN_LINE, 0.7, 'opacity=".3"')
-      + P(th, SKIN, SKIN_LINE, 0.8) + ov(ctx, th, 'skin', 0.4);
-    return both(h);
+    const [wc] = armAt(455);
+    const hd = 'M-12 -2 C-14 10 -15 22 -14 32 C-13.5 40 -11 47 -7 51 C-4 54 0 55 4 54 C8 53 11 49 12.5 43 C14 36 15 26 14.5 16 C14 8 13 2 12 -2 Z';
+    const th = 'M8.5 7 C14.5 11 17 21 15.5 30 C14.6 34.5 11.2 35.5 9.6 32.4 C8.4 25 7.8 16 8.5 7 Z';
+    const h = P(hd, SKIN, SKIN_LINE, 1.8) + ov(ctx, hd, 'skin')
+      + L('M-7.5 37 Q-6.5 45 -5.5 51.5 M-1.8 39 Q-1.2 47 -0.8 54.4 M3.8 39 Q4.3 46.5 4.4 53.6', SKIN_LINE, 1.1, 'opacity=".6"')
+      + P(th, SKIN, SKIN_LINE, 1.4) + ov(ctx, th, 'skin', 0.5);
+    return both(`<g transform="translate(${n1(wc)} 453) scale(1.12)">${h}</g>`);
   }
 
   /* ---------- shirts ---------- */
@@ -264,7 +270,7 @@
     if (kind === 'ocbd') m += P('M213 236 H237 V260 Q225 264 213 260 Z', fill, dt, 1) + F('M214 262.5 Q225 266.5 236 262.5', 0.15);
     m += both(F('M137 244 Q150 252 162 254', 0.16) + F('M141 300 Q150 309 158 311', 0.1));
     if (!ctx.thumb) m += both(F('M158 368 Q161 379 157 391 M171 371 Q174 381 170 392', 0.16));
-    m += both(sleeve(ctx, fill, st, 2, 452) + cuffBand(2, 452, 13, fill, st) + C(124, 446, 1.3, shade(col.hex, 0.3), dt, 0.6));
+    m += both(sleeve(ctx, fill, st, 2, 452) + cuffBand(2, 452, 13, fill, st) + C(bandAt(446, 2)[1] - 4, 446, 1.3, shade(col.hex, 0.3), dt, 0.6));
     return { main: m, top: collarTop(ctx, col, fill, st, kind), back: backBand(ctx, fill, st, 176, 128, 152) };
   }
   function knitPolo(col, ctx, long) {
@@ -282,6 +288,8 @@
   }
 
   /* ---------- pants ---------- */
+  // Legs are drawn full length and compressed below the waistband for cartoon proportions
+  const LEG_K = 0.82, LEGS = `matrix(1 0 0 ${LEG_K} 0 ${380 * (1 - LEG_K)})`, GROUND = 380 + (830 - 380) * LEG_K;
   const FIT = { slacks: 37, chinos: 37, cords: 39, 'perf-5pocket': 34, denim: 36 };
   const HEM = 798;
   function pants(col, ctx, kind) {
@@ -450,9 +458,9 @@
   const PROFILE_BOX = { oxford: '-10 -90 222 102', loafer: '-10 -80 222 92', chelsea: '-10 -162 222 174', 'dress-sneaker': '-10 -90 222 102', 'leather-sneaker': '-10 -98 222 110', 'western-boot': '-16 -172 228 184' };
   function shoe(col, ctx, kind) {
     const prof = shoeProfile(col, ctx, kind);
-    const ground = 830;
-    const shadow = `<ellipse cx="166" cy="${ground + 7}" rx="34" ry="4" fill="#000" opacity=".1"/>`;
-    return { main: both(shadow + `<g transform="translate(194 ${ground}) skewY(-8) scale(.32 .5) translate(-200 0)">${prof}</g>`), prof };
+    const ground = GROUND;
+    const shadow = `<ellipse cx="166" cy="${ground + 7}" rx="38" ry="4.5" fill="#000" opacity=".1"/>`;
+    return { main: both(shadow + `<g transform="translate(194 ${ground}) skewY(-8) scale(.36 .55) translate(-200 0)">${prof}</g>`), prof };
   }
 
   /* ---------- sweaters and layers ---------- */
@@ -582,8 +590,7 @@
     if (S.baffles) half += L(`M${fx - 2} 176 V${hem}`, dt, 1.2);
     let m = both(half);
     const sp = smooth(sleevePts(e, 456, { sx: 122, sy: 168 + e * 0.4, k: 0.15 }));
-    let sl = P(sp, fill, st) + ov(ctx, sp, 'cyl');
-    sl += F('M118 330 Q126 336 132 333 M117 344 Q126 350 134 345', 0.2) + F('M96 400 Q102 404 108 402', 0.14);
+    let sl = sleeve(ctx, fill, st, e, 456, { sx: 122, sy: 168 + e * 0.4, k: 0.15 });
     if (S.baffles) {
       const cp = clipTo(ctx, sp);
       let q = ''; for (let y = 210; y < 456; y += 26) q += `M60 ${y} Q100 ${y + 4} 150 ${y}`;
@@ -649,11 +656,11 @@
     const under = parts.layer && parts.layer.collarUnder;
     const body = [
       p('coat', 'back'), p('jacket', 'back'), p('layer', 'back'), p('shirt', 'back'),
-      bodyBase(ctx), p('shirt'), p('shoes'), p('pants'), p('belt'),
+      bodyBase(ctx), p('shirt'), `<g transform="${LEGS}">${socks()}</g>`, p('shoes'), `<g transform="${LEGS}">${p('pants')}</g>`, p('belt'),
       under ? p('shirt', 'top') : '', p('layer'), under ? '' : p('shirt', 'top'), p('layer', 'top'),
-      p('jacket'), p('coat'), hands(ctx)
+      p('jacket'), p('coat'), hands(ctx), `<g transform="translate(200 146) scale(1.12) translate(-200 -146)">${head(ctx)}</g>`
     ].join('');
-    const vb = opts.viewBox || '0 24 400 828';
+    const vb = opts.viewBox || '0 -4 400 780';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" role="img" aria-label="Avatar wearing the current outfit"><defs>${ctx.defs.join('')}</defs>${body}</svg>`;
   }
 
